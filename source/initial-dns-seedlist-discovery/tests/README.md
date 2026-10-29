@@ -140,6 +140,57 @@ Configure a MongoClient with `srvAllowedHostsSuffix=.my_domain.net` and assert t
 `mongodb+srv://blogs.my_domain.net` resolving to `cluster.my_domain.net` produces a seedlist containing
 `cluster.my_domain.net`.
 
+### 16. Do not connect to a host outside the SRV domain through a crafted returned address
+
+A returned SRV address is validated by comparing it with the original SRV's domain name, and then parsed again when the
+driver builds a seed address and connects. If validation and parsing disagree about where the host name ends, a returned
+address can pass validation while the driver connects to a different host. For example, a driver that accepts any
+returned address ending in the SRV's domain name, and later treats `[` ... `]` as the host, will connect to
+`attacker.example` when given `[attacker.example].mongodb.com`.
+
+This test uses a local server that stands in for the attacker. Its host name is not under the SRV domain, so the driver
+must not connect to it in any of the cases below.
+
+**Setup:**
+
+- A MongoDB server is listening on `localhost:27017`.
+- Make sure `localhost.test.build.10gen.cc` resolves to `127.0.0.1` if using a stub DNS responder for A records.
+- Stub the SRV lookup so the returned address is the one given for the case. The port in the SRV record is `27017`.
+- Set `serverSelectionTimeoutMS=2000` and `tlsInsecure=true` for all test cases.
+    - Host name verification must not be what stops the connection: this test is about how the returned address is
+        interpreted, not about certificate validation.
+
+**Control case.** The SRV `mongodb+srv://test1.test.build.10gen.cc` resolving to `localhost.test.build.10gen.cc`.
+Connect and run a `ping`. Expect no errors.
+
+**Attack cases.** Use connection string `mongodb+srv://blogs.mongodb.com`. Run the test with each of the following stub
+SRV record configs. Connect to the specified SRV address with `serverSelectionTimeoutMS=2000` and `tlsInsecure=true` set
+and run a `ping`.
+
+- the SRV `mongodb+srv://blogs.mongodb.com` resolving to `[localhost.test.build.10gen.cc].mongodb.com`
+- the SRV `mongodb+srv://blogs.mongodb.com` resolving to `localhost.test.build.10gen.cc/mongodb.com`
+- the SRV `mongodb+srv://blogs.mongodb.com` resolving to `localhost.test.build.10gen.cc/.mongodb.com`
+- the SRV `mongodb+srv://blogs.mongodb.com` resolving to `localhost.test.build.10gen.cc#.mongodb.com`
+- the SRV `mongodb+srv://blogs.mongodb.com` resolving to `localhost.test.build.10gen.cc?.mongodb.com`
+- the SRV `mongodb+srv://blogs.mongodb.com` resolving to `localhost.test.build.10gen.cc\.mongodb.com`
+- the SRV `mongodb+srv://blogs.mongodb.com` resolving to `localhost.test.build.10gen.cc:27017.mongodb.com`
+- the SRV `mongodb+srv://blogs.mongodb.com` resolving to `localhost.test.build.10gen.cc,x.mongodb.com`
+- the SRV `mongodb+srv://blogs.mongodb.com` resolving to `localhost.test.build.10gen.cc<NUL>.mongodb.com`, where `<NUL>`
+    is the NUL byte (`U+0000`)
+
+Assert that no `ServerHeartbeatSucceededEvent` events were recorded. Assert that the driver returns an error either
+during connection or when running a `ping`.
+
+> [!NOTE]
+> We can't rely *only* on a command such as `ping`. When the server is a replica set, the driver discards a seed that is
+> not in the server's member list immediately after the handshake, so a command can fail even though the driver did
+> reach the attacker's server.
+>
+> Drivers that cannot observe handshakes SHOULD run this test against a standalone server, where a successful `ping` is
+> sufficient.
+
+Drivers that support `srvAllowedHostsSuffix` MUST also run each case with `srvAllowedHostsSuffix=mongodb.com` set.
+
 ## Test Setup
 
 The tests in the `replica-set` directory MUST be executed against a three-node replica set on localhost ports 27017,
@@ -154,7 +205,9 @@ The load balancers, shard servers, and config servers may run on any open ports.
 The tests in the `sharded` directory MUST be executed against a sharded cluster with the mongos servers running on
 localhost ports 27017 and 27018. Shard servers and config servers may run on any open ports.
 
-In all cases, the clusters MUST be started with SSL enabled.
+The tests in the `stub` directory do not require a running cluster.
+
+In all cases that require running clusters, the clusters MUST be started with SSL enabled.
 
 To run the tests that accompany this spec, you need to configure the SRV and TXT records with a real name server. The
 following records are required for these tests:
@@ -228,6 +281,10 @@ You need to adapt the records shown above to replace `test.build.10gen.cc` with 
 These YAML and JSON files contain the following fields:
 
 - `uri`: a `mongodb+srv` connection string
+- `srvRecords`: a list of SRV record objects with `target` (the returned host name, exactly as DNS returns it) and
+    `port` (an integer). If `srvRecords` is specified, drivers MUST stub the SRV lookup so the returned addresses are
+    the ones given by the test. The priority and weight for stubbed SRV records should always be 0. The stubbed resolver
+    MUST NOT return TXT records, A records, or any SRV records other than the ones specified.
 - `seeds`: the expected set of initial seeds discovered from the SRV record
 - `numSeeds`: the expected number of initial seeds discovered from the SRV record. This is mainly used to test
     `srvMaxHosts`, since randomly selected hosts cannot be deterministically asserted.
