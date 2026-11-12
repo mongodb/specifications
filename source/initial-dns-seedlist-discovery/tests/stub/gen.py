@@ -1,6 +1,7 @@
-import json, os, sys
-out = sys.argv[1]
-os.makedirs(out, exist_ok=True)
+import json, os
+
+# Always write next to this script, whatever the current working directory is.
+out = os.path.dirname(os.path.abspath(__file__))
 URI = "mongodb+srv://prod.example.com/"
 
 # (file, target, comment) -- all must be rejected.
@@ -86,6 +87,17 @@ good = [
 def q(s): return json.dumps(s, ensure_ascii=True)
 
 def emit(name, target, comment, ok, uri=URI):
+    doc = {"uri": uri, "srvRecords": [{"target": target, "port": 27017}]}
+    if ok:
+        doc["seeds"] = [target + ":27017"]
+        doc["hosts"] = []
+        doc["ping"] = False
+    else:
+        doc["seeds"] = []
+        doc["hosts"] = []
+        doc["error"] = True
+    doc["comment"] = comment
+    base = os.path.join(out, "srv-hostname-" + name if not name.startswith("valid") else "srv-hostname-" + name)
     y = ["uri: " + q(doc["uri"]), "srvRecords:", "    - target: " + q(target), "      port: 27017"]
     y += ["seeds:" + ("" if doc["seeds"] else " []")] + ["    - " + q(s) for s in doc["seeds"]]
     y += ["hosts: []"]
