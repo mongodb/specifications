@@ -97,7 +97,6 @@ def emit(name, target, comment, ok, uri=URI):
         doc["hosts"] = []
         doc["error"] = True
     doc["comment"] = comment
-    base = os.path.join(out, "srv-hostname-" + name if not name.startswith("valid") else "srv-hostname-" + name)
     y = ["uri: " + q(doc["uri"]), "srvRecords:", "    - target: " + q(target), "      port: 27017"]
     y += ["seeds:" + ("" if doc["seeds"] else " []")] + ["    - " + q(s) for s in doc["seeds"]]
     y += ["hosts: []"]
@@ -106,7 +105,8 @@ def emit(name, target, comment, ok, uri=URI):
     else:
         y += ["error: true"]
     y += ["comment: " + q(comment)]
-    open(base + ".yml", "w").write("\n".join(y) + "\n")
+    path = os.path.join(out, "srv-hostname-" + name) + ".yml"
+    open(path, "w").write("\n".join(y) + "\n")
 
 for n, t, c, *u in bad: emit(n, t, c, False, *u)
 for n, t, c, *u in good: emit(n, t, c, True, *u)
