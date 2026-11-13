@@ -73,6 +73,22 @@ bad = [
   "Should fail because ':' and ',' are not allowed in a label."),
  ("empty-label", "a..example.com",
   "Should fail because the returned host name contains an empty label."),
+ ("trailing-dots-two", "x.example.com..",
+  "Should fail because only a single trailing dot is stripped. The remaining 'x.example.com.' ends in an empty label."),
+ ("trailing-dots-three", "x.example.com...",
+  "Should fail because only a single trailing dot is stripped. The remaining 'x.example.com..' contains empty labels."),
+ # Non-ASCII characters that Unicode (UTS #46 / IDNA2003) processing maps to ASCII characters that are not allowed in
+ # a label, or to a label separator. Whether a driver maps them or rejects them as invalid, it must not accept them.
+ ("fullwidth-comma-in-label", "evil.attacker.com，x.example.com",
+  "Should fail because U+FF0C (fullwidth comma) maps to ',' when converted to an A-label, and ',' is not allowed in a label. Drivers that reject the character during conversion also satisfy this test."),
+ ("fullwidth-brackets-in-label", "［evil.attacker.com］.example.com",
+  "Should fail because U+FF3B and U+FF3D (fullwidth square brackets) map to '[' and ']' when converted to an A-label, and neither is allowed in a label. Drivers that reject the characters during conversion also satisfy this test."),
+ ("fullwidth-slash-in-label", "evil.attacker.com／.example.com",
+  "Should fail because U+FF0F (fullwidth solidus) maps to '/' when converted to an A-label, and '/' is not allowed in a label. Drivers that reject the character during conversion also satisfy this test."),
+ ("fullwidth-colon-in-label", "evil.attacker.com：27017.example.com",
+  "Should fail because U+FF1A (fullwidth colon) maps to ':' when converted to an A-label, and ':' is not allowed in a label. Drivers that reject the character during conversion also satisfy this test."),
+ ("ideographic-full-stop-empty-label", "a。。example.com",
+  "Should fail because U+3002 (ideographic full stop) maps to '.' when converted to an A-label, which leaves an empty label. Drivers that reject the character during conversion, or that do not convert it, also satisfy this test."),
 ]
 # (file, target, comment) -- must be accepted; guards against over-strict validation.
 good = [
@@ -82,14 +98,30 @@ good = [
  ("valid-comma-removed", "evil.attacker.comx.example.com", "Should succeed: the letters of the comma cases without the comma are an ordinary host name under the SRV domain."),
  ("valid-numeric-labels", "1.2.3.4.example.com", "Should succeed: all-numeric leading labels are an ordinary host name under the SRV domain, not an IP address."),
  ("valid-punycode-label", "xn--bcher-kva.example.com", "Should succeed: an A-label (Punycode) label is ASCII letters, digits and hyphens."),
+ ("valid-trailing-dot", "x.example.com.",
+  "Should succeed: a single trailing dot is stripped, so the seed is x.example.com."),
+ ("valid-unicode-label", "bücher.example.com",
+  "Should succeed: a label with a non-ASCII character is converted to its A-label (Punycode) form, and the seed is the converted host name."),
+ ("valid-unicode-label-trailing-dot", "bücher.example.com.",
+  "Should succeed: the trailing dot is stripped and the label is converted to its A-label (Punycode) form."),
+ ("valid-unicode-label-cjk", "日本語.example.com",
+  "Should succeed: a label in another script is converted to its A-label (Punycode) form."),
 ]
+
+# Seeds that differ from the returned target: the target after normalization.
+normalized = {
+    "valid-trailing-dot": "x.example.com",
+    "valid-unicode-label": "xn--bcher-kva.example.com",
+    "valid-unicode-label-trailing-dot": "xn--bcher-kva.example.com",
+    "valid-unicode-label-cjk": "xn--wgv71a119e.example.com",
+}
 
 def q(s): return json.dumps(s, ensure_ascii=True)
 
 def emit(name, target, comment, ok, uri=URI):
     doc = {"uri": uri, "srvRecords": [{"target": target, "port": 27017}]}
     if ok:
-        doc["seeds"] = [target + ":27017"]
+        doc["seeds"] = [normalized.get(name, target) + ":27017"]
         doc["hosts"] = []
         doc["ping"] = False
     else:
