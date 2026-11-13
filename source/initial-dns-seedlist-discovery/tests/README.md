@@ -189,7 +189,25 @@ during connection or when running a `ping`.
 > Drivers that cannot observe handshakes SHOULD run this test against a standalone server, where a successful `ping` is
 > sufficient.
 
-Drivers that support `srvAllowedHostsSuffix` MUST also run each case with `srvAllowedHostsSuffix=mongodb.com` set.
+Drivers that support `srvAllowedHostsSuffix` MUST also run each case with `srvAllowedHostsSuffix=.mongodb.com` set.
+
+### 17. `srvHostValidator` bypasses the hostname label requirement
+
+When `srvHostValidator` is configured, the validator callback is the complete verdict, so the
+[hostname label requirement](../initial-dns-seedlist-discovery.md#hostname-label-requirement) is not applied. A returned
+address with a label that the requirement would reject must be accepted if the validator returns `true`.
+
+Configure an `srvHostValidator` that returns `true` for every host name, then run each of the following cases:
+
+- the SRV `mongodb+srv://blogs.mongodb.com` resolving to `cluster!.mongodb.com`, which has a label containing a
+    character other than ASCII letters, digits, `-` and `_`, produces a seedlist containing `cluster!.mongodb.com`
+- the SRV `mongodb+srv://blogs.mongodb.com` resolving to `cluster+1.mongodb.com` produces a seedlist containing
+    `cluster+1.mongodb.com`
+- the SRV `mongodb+srv://blogs.mongodb.com` resolving to `cluster!.evil.com`, which fails both the label requirement and
+    the domain check, produces a seedlist containing `cluster!.evil.com`
+
+Then configure a validator that returns `false` for every host name and assert that the SRV
+`mongodb+srv://blogs.mongodb.com` resolving to `cluster!.mongodb.com` throws an error.
 
 ## Test Setup
 
