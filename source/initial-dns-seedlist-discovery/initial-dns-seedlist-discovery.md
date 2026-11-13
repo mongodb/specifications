@@ -198,7 +198,8 @@ found.
 Before validating returned hostnames, drivers MUST normalize them as follows, in this order:
 
 1. A single trailing `.` MUST be stripped. For example, `host.mydomain.net.` becomes `host.mydomain.net`.
-2. The hostname MUST be converted to its A-label (Punycode) form.
+2. The hostname MUST be converted to its A-label (Punycode) form. If Punycode conversion fails, the driver MUST raise an
+    error and MUST NOT initiate a connection to the hostname.
 3. The hostname MUST be normalized to lowercase using ASCII case folding.
 
 Drivers MUST use the normalized hostnames, rather than the hostnames exactly as returned by DNS, to populate the
@@ -460,7 +461,8 @@ In the future we could consider using the priority and weight fields of the SRV 
 
 - 2026-11-10: Require each label of a returned SRV host name to be non-empty and to consist only of ASCII letters,
     digits, hyphen and underscore, and require a verified host name to be used as the seed's host without further
-    parsing. Also clarify that only a single trailing `.` is stripped from a returned SRV host name.
+    parsing. Also clarify that only a single trailing `.` is stripped from a returned SRV host name, and clarify what
+    happens when Punycode conversion fails.
 
 - 2026-10-01: Specify that `srvAllowedHostsSuffix` has no hostname syntax validation beyond the listed steps, and that a
     `srvHostValidator` of the wrong type, or one returning a non-bool value, results in an error during initial seedlist
