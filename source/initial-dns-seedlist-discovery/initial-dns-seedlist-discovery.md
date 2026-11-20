@@ -419,6 +419,13 @@ The allowed set is deliberately smaller than RFC 1123 in what it checks, to avoi
 are in use today: it applies no length limits and no rules about leading or trailing hyphens, and it allows underscore.
 Non-ASCII names are not a concern because the requirement applies after conversion to A-label form.
 
+The requirement is not applied to the `srvAllowedHostsSuffix` value itself. That value is set by the application, not
+returned by DNS, so an attacker who controls the DNS responder cannot change it. Additionally, the
+[srvAllowedHostsSuffix](#srvAllowedHostsSuffix) section requires that drivers do not validate the hostname suffix value.
+Not applying the hostname label requirement does allow invalid hostname suffixes to be set (e.g.
+`srvAllowedHostsSuffix=ex%21ample.com`), but any invalid SRV hostname is still filtered out by the hostname label
+requirement, resulting in no hosts to connect to.
+
 The requirement is not applied when `srvHostValidator` is configured, because the validator is already the complete
 verdict. Requiring drivers to use a verified host name as-is, and never to re-parse it, keeps a host name that was
 validated as one host from becoming a different host later, even if the label requirement is relaxed in the future.
