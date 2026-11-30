@@ -128,6 +128,19 @@ visualizations and analysis (e.g. a "candlestick" chart showing benchmark volati
 Each task will have defined for it an associated size in megabytes (MB). The score for micro-benchmark composition will
 be the task size in MB divided by the median wall clock time.
 
+### Comparing configurations and mitigating noise
+
+When comparing benchmark configurations (for example, measuring the overhead of a feature), the differences measured are
+often small compared to measurement noise. Drivers SHOULD run the whole set of configurations interleaved and rotate
+their order between repetitions, run compared configurations on the same host, and judge the trend over several runs
+rather than a single run against a threshold.
+
+Drivers SHOULD run benchmarks in the runtime's default production configuration, with warm-up and iterations as
+described above.
+
+Drivers MAY also record the CPU time per operation alongside the throughput score: it excludes waiting on the server, so
+it is usually less noisy than throughput.
+
 ## Micro-benchmark definitions
 
 Datasets are available in the `data` directory adjacent to this spec.
@@ -732,6 +745,8 @@ TBD: spec system to hold scores over time
 TBD: generated datasets should be park in S3 or somewhere for retrieval by URL
 
 ## Changelog
+
+- 2026-11-30: Added guidance on comparing configurations and mitigating benchmark noise (DRIVERS-3721).
 
 - 2026-06-02: Correct DEEP_BSON dataset size to 2284 bytes (22,840,000 bytes / 22.84 MB)
 
