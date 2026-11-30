@@ -1198,6 +1198,8 @@ from mistakenly specifying this option, drivers manually verify it is only sent 
 
 #### Changelog
 
+- 2026-11-30: Added prose test for creating a search index without specifying `name` and `type`.
+
 - 2025-09-09: Clarify that `rawData` is for internal use only.
 
 - 2025-06-27: Added `rawData` option to CreateIndexOptions, DropIndexOptions and ListIndexesOptions.
