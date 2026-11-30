@@ -1,7 +1,6 @@
 # Transactions Specification
 
 - Status: Accepted
-- Minimum Server Version: 4.0
 
 ______________________________________________________________________
 
@@ -59,8 +58,8 @@ Any error or timeout that occurs while selecting a server or reading from or wri
 
 #### Error Label
 
-Starting in MongoDB 4.0, any command error may include a top level "errorLabels" field. The field contains an array of
-string error labels. Drivers may also add error labels to errors that they return.
+Any command error may include a top level "errorLabels" field. The field contains an array of string error labels.
+Drivers may also add error labels to errors that they return.
 
 #### Transient Transaction Error
 
@@ -229,9 +228,9 @@ The transaction’s read preference MUST override all other user configurable re
 drivers that allow an operation level read preference. In this case, the driver MUST respect the read preference
 specified by the user, allowing the server to report an error.
 
-In MongoDB 4.0, transactions may only read from the primary. If a read is attempted and the transaction’s read
-preference is not Primary drivers MUST raise an error containing the string "read preference in a transaction must be
-primary". Drivers MUST NOT validate the read preference during write operations or in startTransaction. See
+Transactions may only read from the primary. If a read is attempted and the transaction’s read preference is not Primary
+drivers MUST raise an error containing the string "read preference in a transaction must be primary". Drivers MUST NOT
+validate the read preference during write operations or in startTransaction. See
 [Why is readPreference part of TransactionOptions?](#why-is-readpreference-part-of-transactionoptions).
 
 ```python
@@ -295,12 +294,8 @@ If this session is in the "starting transaction " or "transaction in progress" s
 containing the message "Transaction already in progress" without modifying any session state.
 
 startTransaction SHOULD report an error if the driver can detect that transactions are not supported by the deployment.
-A deployment does not support transactions when the deployment does not support sessions, or maxWireVersion < 7, or the
-maxWireVersion < 8 and the topology type is Sharded, see
+A deployment does not support transactions when the deployment does not support sessions, see
 [How to Tell Whether a Connection Supports Sessions](../sessions/driver-sessions.md#how-to-tell-whether-a-connection-supports-sessions).
-Note that checking the maxWireVersion does not guarantee that the deployment supports transactions, for example a
-MongoDB 4.0 replica set using MMAPv1 will report maxWireVersion 7 but does not support transactions. In this case,
-Drivers rely on the deployment to report an error when a transaction is started.
 
 Drivers MUST increment the `txnNumber` for the corresponding server session.
 
@@ -346,7 +341,22 @@ transaction, drivers MUST NOT run the commitTransaction command.
 
 commitTransaction is a retryable write command. Drivers MUST retry once after commitTransaction fails with a retryable
 error, including a handshake network error, according to the Retryable Writes Specification, regardless of whether
-retryWrites is set on the MongoClient or not.
+retryWrites is set on the MongoClient or not. If a commitTransaction fails with a
+[retryable overload error](../client-backpressure/client-backpressure.md#retryable-overload-error), the command MUST be
+retried as specified in [Interaction with Client Backpressure](#interaction-with-client-backpressure).
+
+When retrying a commitTransaction attempt, if the previous commitTransaction attempt failed with a
+[retryable overload error](../client-backpressure/client-backpressure.md#retryable-overload-error), drivers MUST apply
+the write concern modification rules as outlined in the
+[Interaction With Client Backpressure](#interaction-with-client-backpressure) to determine whether or not to modify the
+command's writeConcern. If the command failed with any other error, drivers MUST follow the rules for write concern
+modification as outlined in [writeConcern for commitTransaction attempts](#writeconcern-for-committransaction-attempts).
+
+Drivers MUST add error labels to certain errors when commitTransaction fails. See the
+[Error reporting changes](#error-reporting-changes) and [Error Labels](#error-labels) sections for a precise
+description.
+
+##### writeConcern for commitTransaction attempts
 
 When commitTransaction is retried, either by the driver's internal retry logic or explicitly by the user calling
 commitTransaction again, drivers MUST apply `w: majority` to the write concern of the commitTransaction command. If the
@@ -356,10 +366,6 @@ TransactionOptions during the `startTransaction` call or otherwise inherited), a
 `wtimeout` value, drivers MUST also apply `wtimeout: 10000` to the write concern in order to avoid waiting forever (or
 until a socket timeout) if the majority write concern cannot be satisfied. See
 [Majority write concern is used when retrying commitTransaction](#majority-write-concern-is-used-when-retrying-committransaction).
-
-Drivers MUST add error labels to certain errors when commitTransaction fails. See the
-[Error reporting changes](#error-reporting-changes) and [Error Labels](#error-labels) sections for a precise
-description.
 
 #### abortTransaction
 
@@ -384,12 +390,14 @@ transaction, drivers MUST NOT run the abortTransaction command.
 
 abortTransaction is a retryable write command. Drivers MUST retry after abortTransaction fails with a retryable error
 according to the [Retryable Writes Specification](../retryable-writes/retryable-writes.md), including a handshake
-network error, regardless of whether retryWrites is set on the MongoClient or not.
+network error, regardless of whether retryWrites is set on the MongoClient or not. If a abortTransaction fails with a
+[retryable overload error](../client-backpressure/client-backpressure.md#retryable-overload-error), the command MUST be
+retried as specified in [Interaction with Client Backpressure](#interaction-with-client-backpressure).
 
-If the operation times out or fails with a non-retryable error, drivers MUST ignore all errors from the abortTransaction
-command. Errors from abortTransaction are meaningless to the application because they cannot do anything to recover from
-the error. The transaction will ultimately be aborted by the server anyway either upon reaching an age limit or when the
-application starts a new transaction on this session, see
+If the operation times out or fails with a non-retryable error, drivers MUST NOT propagate errors from the
+abortTransaction command. Errors from abortTransaction are meaningless to the application because they cannot do
+anything to recover from the error. The transaction will ultimately be aborted by the server anyway either upon reaching
+an age limit or when the application starts a new transaction on this session, see
 [Drivers ignore all abortTransaction errors](#drivers-ignore-all-aborttransaction-errors).
 
 #### endSession changes
@@ -405,8 +413,8 @@ server to the client, or determined client-side. Any error reported by the drive
 selection error, or network error MUST have an API for determining whether it has a given label. In programming
 languages that use class inheritance hierarchies for exceptions, the presence of an error label MUST NOT affect an
 exception's class. Error labels MUST be expressed as a collection of text strings, and it MUST be possible for
-applications to check if an error has a label that is not yet specified in MongoDB 4.0. Drivers MAY define constants for
-error label strings that are known at this time.
+applications to check if an error has a label that is not yet specified in the current driver version. Drivers MAY
+define constants for error label strings that are known at this time.
 
 Drivers MAY implement an error label API similar to the following:
 
@@ -452,18 +460,17 @@ All operations within a multi-statement transaction (including commitTransaction
 #### Behavior of the readConcern field
 
 Any command that marks the beginning of a transaction MAY include a `readConcern` argument with an optional `level` and
-`afterClusterTime` fields. Read concern level 'local', 'majority', and 'snapshot' are all supported, although they will
-all have the same behavior as "snapshot" in MongoDB 4.0. To support causal consistency, if `readConcern`
-`afterClusterTime` is specified, then the server will ensure that the transaction’s read timestamp is after the
-`afterClusterTime`.
+`afterClusterTime` fields. Read concern level `local`, `majority`, and `snapshot` are all supported. To support causal
+consistency, if `readConcern` `afterClusterTime` is specified, then the server will ensure that the transaction’s read
+timestamp is after the `afterClusterTime`.
 
 All commands of a multi-statement transaction subsequent to the initial command MUST NOT specify a `readConcern`, since
 the `readConcern` argument is only needed to establish the transaction’s read timestamp. If a `readConcern` argument is
 specified on a subsequent (non-initial) command, the server will return an error.
 
-Read concern level "snapshot" is new in MongoDB 4.0 and can only be used when starting a transaction. The server will
-return an error if read concern level "snapshot" is specified on a command that is not the start of a transaction.
-Drivers MUST rely on the server to report an error if read concern level snapshot is used incorrectly.
+Read concern level `snapshot` can only be used when starting a transaction. The server will return an error if read
+concern level `snapshot` is specified on a command that is not the start of a transaction. Drivers MUST rely on the
+server to report an error if read concern level `snapshot` is used incorrectly.
 
 #### Behavior of the writeConcern field
 
@@ -553,11 +560,14 @@ a transaction.
 
 ### **Interaction with Retryable Writes**
 
-In MongoDB 4.0 the only supported retryable write commands within a transaction are commitTransaction and
-abortTransaction. Therefore drivers MUST NOT retry write commands within transactions even when retryWrites has been
-enabled on the MongoClient. In addition, drivers MUST NOT add the RetryableWriteError label to any error that occurs
-during a write command within a transaction (excepting commitTransation and abortTransaction), even when retryWrites has
-been enabled on the MongoClient.
+The only supported retryable write commands within a transaction are commitTransaction and abortTransaction. Therefore
+drivers MUST NOT retry write commands within transactions even when retryWrites has been enabled on the MongoClient,
+unless the server response is a
+[retryable overload error](../client-backpressure/client-backpressure.md#retryable-overload-error).
+
+In addition, drivers MUST NOT add the RetryableWriteError label to any error that occurs during a write command within a
+transaction (excepting commitTransation and abortTransaction), even when retryWrites has been enabled on the
+MongoClient.
 
 Drivers MUST retry the commitTransaction and abortTransaction commands even when retryWrites has been disabled on the
 MongoClient. commitTransaction and abortTransaction are retryable write commands and MUST be retried according to the
@@ -568,6 +578,31 @@ Retryable writes and transactions both use the `txnNumber` associated with a Ser
 incremented at the start and then stays constant, even for retryable operations within the transaction. When executing
 the commitTransaction and abortTransaction commands within a transaction drivers MUST use the same `txnNumber` used for
 all preceding commands in the transaction.
+
+### **Interaction with Client Backpressure**
+
+All commands in a transaction are subject to the
+[Client Backpressure Specification](../client-backpressure/client-backpressure.md), and MUST be retried accordingly.
+This includes the initial command with `startTransaction:true`, the abortTransaction and commitTransaction commands, as
+well as any read or write commands attempted during the transaction.
+
+When a commitTransaction attempt fails with a retryable overload error:
+
+- If a commitTransaction attempt has already failed with an error that is not a
+    [retryable overload error](../client-backpressure/client-backpressure.md#retryable-overload-error), drivers MUST
+    follow the instructions for modifying writeConcern as outlined in the
+    [writeConcern for commitTransaction attempts](#writeconcern-for-committransaction-attempts) section for the next
+    retry attempt.
+- Otherwise, drivers MUST retry using the same write concern as was used for the most recently failed commitTransaction
+    attempt.
+
+See
+[Majority write concern is used when retrying commitTransaction](#majority-write-concern-is-used-when-retrying-committransaction)
+for discussion on why majority write concern is sometimes needed on commitTransaction retries.
+
+If executing the first command within a transaction fails with a
+[retryable overload error](../client-backpressure/client-backpressure.md#retryable-overload-error), and another attempt
+is executed, the command executed in the retry attempt must be treated as the first command within a transaction.
 
 ### **Server Commands**
 
@@ -624,9 +659,8 @@ In case of a write concern error, the server response has the following format:
 
 ## Sharded Transactions
 
-MongoDB 4.2 (maxWireVersion 8) introduces support for sharded transactions. Sharded transactions support all of the same
-features as single replica set transaction but introduce two new driver concepts: mongos pinning and the `recoveryToken`
-field.
+MongoDB 4.2 introduces support for sharded transactions. Sharded transactions support all of the same features as single
+replica set transaction but introduce two new driver concepts: mongos pinning and the `recoveryToken` field.
 
 ### Mongos Pinning
 
@@ -683,8 +717,7 @@ contents of the document.
 
 ### Error Labels
 
-Starting in MongoDB 4.0, any command error may include a top level "errorLabels" field. The field contains an array of
-string error labels.
+Any command error may include a top level "errorLabels" field. The field contains an array of string error labels.
 
 ### Transient Transaction Error
 
@@ -1041,8 +1074,7 @@ transaction.
 
 ### Majority write concern is used when retrying commitTransaction
 
-Drivers should apply a majority write concern when retrying commitTransaction to guard against a transaction being
-applied twice.
+When retrying commitTransaction, drivers use a majority write concern to ensure the transaction is not applied twice.
 
 Consider the following scenario:
 
@@ -1085,7 +1117,17 @@ custom write concerns. Excluding the edge case where
 has been disabled, drivers can readily trust that a majority write concern is durable, which achieves the primary
 objective of avoiding duplicate commits.
 
+A [retryable overload error](../client-backpressure/client-backpressure.md#retryable-overload-error) indicates that the
+server performed no work when executing the command. As such, the scenario above is irrelevant for commitTransaction
+attempts which have only failed with retryable overload errors. However, after a commitTransaction fails with an error
+that is not a retryable overload error, we no longer have the guarantee that the server has performed no work, and we
+must apply a majority write concern to prevent the transaction from being applied twice.
+
 ## **Changelog**
+
+- 2026-06-17: Remove pre-4.2 version references.
+
+- 2026-01-09: Specify the handling of client backpressure.
 
 - 2024-11-01: Clarify collection options inside txn.
 

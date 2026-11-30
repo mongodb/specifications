@@ -43,6 +43,31 @@ Spans encapsulate:
 - A list of timestamped Events
 - A Status
 
+<span id="logging-through-a-framework"></span>
+
+**Logging through a framework**
+
+A driver logs through a framework when every log destination it supports is a logging interface or framework configured
+by the host application (see
+[Minimizing Required Code Changes](../logging/logging.md#minimizing-required-code-changes)), and the code receiving each
+message can read the current trace context. A log-correlation integration installed by the application can then attach
+the current span without help from the driver. Examples: `SLF4J`, `Microsoft.Extensions.Logging`, Python `logging`, Rust
+`tracing`, a Ruby `logger`.
+
+<span id="driver-managed-log-output"></span>
+
+**Driver-managed log output**
+
+A driver has driver-managed log output when, for at least one destination, it writes the final log output itself
+(stdout, stderr, a file) or hands messages to a receiver that cannot read the current trace context, such as a callback
+with no context parameter in a language where the trace context is passed explicitly rather than stored per thread or
+task. Examples: libmongoc's structured log handler, the Go driver's `LogSink`, the Node.js driver's `MONGODB_LOG_PATH`
+output.
+
+The two classifications are exclusive and apply to the whole driver. A driver with any driver-managed destination has
+driver-managed log output. A receiver that cannot read the trace context never counts as a framework, even if the
+application supplies it.
+
 ### Implementation Requirements
 
 #### External Dependencies
@@ -72,8 +97,8 @@ Drivers SHOULD support configuring OpenTelemetry on multiple levels.
     environment variable `OTEL_#{LANG}_INSTRUMENTATION_MONGODB_ENABLED`. Drivers MAY provide other means to globally
     disable OpenTelemetry that are more suitable for their language ecosystem. This option MUST override settings on the
     higher level.
-- **Host Application Level**: If the host application enables OpenTelemetry for all available instrumentations (e.g.,
-    Ruby), and a driver can detect this, OpenTelemetry SHOULD be enabled in the driver.
+- **Host Application Level**: If the host application enables OpenTelemetry for all available instrumentations, and a
+    driver can detect this, OpenTelemetry SHOULD be enabled in the driver.
 
 Drivers MUST NOT try to detect whether the OpenTelemetry SDK library is available, and enable tracing based on this.
 Drivers MUST NOT add means that configure OpenTelemetry SDK (e.g., setting a specific exporter). Drivers MUST NOT add
@@ -124,7 +149,7 @@ below.
 ##### Transactions
 
 When a user starts a transaction with `startTransaction`, the driver SHOULD create a span for the pseudo operation
-`transaction`. This span MUST have only one attribute `db.system` with the value `mongodb`. All operations executed
+`transaction`. This span MUST have only one attribute `db.system.name` with the value `mongodb`. All operations executed
 within the transaction SHOULD be nested to the `transaction` span.
 
 When a user commits or aborts a transaction with `commitTransaction` or `abortTransaction`, the driver SHOULD finish the
@@ -134,6 +159,35 @@ When a user commits or aborts a transaction with `commitTransaction` or `abortTr
 
 In case of `withTransaction` operation spans for operations that are executed inside the callbacks SHOULD be nested into
 the `withTransaction` span.
+
+##### Cursor Iteration (`getMore`)
+
+If the driver does not expose the cursor to the caller, but iterates it internally to produce the return value of one
+public API call (e.g., a `find` helper returning an array of all matching documents), the driver MUST NOT create
+additional operation spans. Every `getMore` command span for that call MUST be nested under the call's single operation
+span.
+
+If the driver returns the cursor to the caller and the caller drives iteration, the driver MUST create a new operation
+span for each `getMore` it sends. The span MUST be created within the current span of the host application and MUST be
+named according to [Operation Span Name](#operation-span-name): `getMore db.collection_name` for a cursor over a
+collection, or `getMore db` when the cursor targets no specific collection (e.g., a cursor from `listCollections`), per
+[db.collection.name](#dbcollectionname). The `getMore` command span MUST be nested under it, per
+[Instrumenting Server Commands](#instrumenting-server-commands).
+
+This operation span MUST NOT be nested under the operation span of the command that created the cursor. A host
+application may do unrelated work between batches, and nesting each `getMore` under the cursor-creating operation would
+attribute that work to the original operation. Ordinary nesting still applies otherwise. A cursor iterated inside a
+`withTransaction` callback nests into the `withTransaction` span, and a cursor iterated inside a transaction started
+with the core transaction API nests into the pseudo operation `transaction` span.
+
+Each `getMore` operation span MUST be finished once its command completes. No span is scoped to a cursor's lifetime, so
+a cursor that is never exhausted (e.g., a tailable cursor) leaves nothing unfinished.
+
+A `getMore` is not retryable, but a change stream may resume after one fails. A resume MUST NOT extend the failed
+`getMore` operation span: drivers MUST finish that span with its error, and the `aggregate` and `getMore` commands that
+re-establish the cursor MUST each be nested under new operation spans. Drivers MUST NOT create an operation span for the
+`killCursors` a resume sends; it is internal cleanup rather than a public API call, so its command span is created
+within whatever span is current.
 
 ##### Operation Span Name
 
@@ -156,13 +210,15 @@ Span kind MUST be "client".
 
 Spans SHOULD have the following attributes:
 
-| Attribute              | Type     | Description                                                                | Requirement Level     |
-| :--------------------- | :------- | :------------------------------------------------------------------------- | :-------------------- |
-| `db.system`            | `string` | MUST be 'mongodb'                                                          | Required              |
-| `db.namespace`         | `string` | The database name                                                          | Required if available |
-| `db.collection.name`   | `string` | The collection being accessed within the database stated in `db.namespace` | Required if available |
-| `db.operation.name`    | `string` | The name of the driver operation being executed                            | Required              |
-| `db.operation.summary` | `string` | Equivalent to span name                                                    | Required              |
+| Attribute              | Type     | Description                                                                | Requirement Level               |
+| :--------------------- | :------- | :------------------------------------------------------------------------- | :------------------------------ |
+| `db.system.name`       | `string` | MUST be 'mongodb'                                                          | Required                        |
+| `db.namespace`         | `string` | The database name                                                          | Required if available           |
+| `db.collection.name`   | `string` | The collection being accessed within the database stated in `db.namespace` | Required if available           |
+| `db.operation.name`    | `string` | The name of the driver operation being executed                            | Required                        |
+| `db.operation.summary` | `string` | Equivalent to span name                                                    | Required                        |
+| `db.mongodb.cursor_id` | `int64`  | If a cursor is created or used in the operation (see below)                | Conditional                     |
+| `error.type`           | `string` | (see [error.type](#errortype-operation-spans) below)                       | Required if the operation fails |
 
 Not all attributes are available at the moment of span creation. Drivers need to add attributes at later stages, which
 requires an operation span to be available throughout the complete operation lifecycle.
@@ -198,6 +254,16 @@ Examples:
 - `abortTransaction` → *omitted*
 - client `bulkWrite` → *omitted*
 
+<span id="operation-cursor-id"></span>
+
+###### db.mongodb.cursor_id
+
+If the operation creates a cursor, or operates on a single existing cursor, the `cursor_id` attribute MUST be added to
+the operation span, following the same rules as the command span attribute of the same name, including its omissions:
+never a literal `0`, and never for a command that may operate on several cursors at once, such as `killCursors` (see
+[db.mongodb.cursor_id](#command-cursor-id)). When the driver iterates a cursor internally, the value is the id of the
+cursor the operation created; for a caller-driven `getMore`, it is the id the driver sent.
+
 ##### Exceptions
 
 If the driver operation fails with an exception, drivers MUST record an exception to the current operation span. This
@@ -210,6 +276,13 @@ if available:
 - `exception.message`
 - `exception.type`
 - `exception.stacktrace`
+
+###### error.type (operation spans)
+
+Operation spans MUST NOT have an `error.type` attribute when the operation succeeds, even if one of its commands failed:
+an operation can succeed through a retry, so a failed command's `error.type` does not carry over. Drivers MUST add this
+attribute to the span when the operation itself fails. Its value SHOULD be the name of the exception class raised to the
+application, the same value as the operation span's `exception.type` attribute above.
 
 #### Instrumenting Server Commands
 
@@ -232,23 +305,24 @@ Span kind MUST be "client".
 
 Spans SHOULD have the following attributes:
 
-| Attribute                         | Type     | Description                                                                                                                                              | Requirement Level            |
-| :-------------------------------- | :------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------- |
-| `db.system`                       | `string` | MUST be 'mongodb'                                                                                                                                        | Required                     |
-| `db.namespace`                    | `string` | The database name                                                                                                                                        | Required if available        |
-| `db.collection.name`              | `string` | The collection being accessed within the database stated in `db.namespace`                                                                               | Required if available        |
-| `db.command.name`                 | `string` | The name of the server command being executed                                                                                                            | Required                     |
-| `db.response.status_code`         | `string` | MongoDB error code represented as a string. This attribute should be added only if an error happens.                                                     | Required if an error happens |
-| `server.port`                     | `int64`  | Server port number                                                                                                                                       | Required                     |
-| `server.address`                  | `string` | Name of the database host, or IP address if name is not known                                                                                            | Required                     |
-| `network.transport`               | `string` | MUST be 'tcp' or 'unix' depending on the protocol                                                                                                        | Required                     |
-| `db.query.summary`                | `string` | (see explanation below)                                                                                                                                  | Required                     |
-| `db.mongodb.server_connection_id` | `int64`  | Server connection id                                                                                                                                     | Required if available        |
-| `db.mongodb.driver_connection_id` | `int64`  | Local connection id                                                                                                                                      | Required if available        |
-| `db.query.text`                   | `string` | Database command that was sent to the server. Content should be equivalent to the `document` field of the CommandStartedEvent of the command monitoring. | Conditional                  |
-| `db.mongodb.cursor_id`            | `int64`  | If a cursor is created or used in the operation                                                                                                          | Required if available        |
-| `db.mongodb.lsid`                 | `string` | Logical session id                                                                                                                                       | Required if available        |
-| `db.mongodb.txn_number`           | `int64`  | Transaction number                                                                                                                                       | Required if available        |
+| Attribute                         | Type     | Description                                                                                                                                              | Requirement Level             |
+| :-------------------------------- | :------- | :------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------- |
+| `db.system.name`                  | `string` | MUST be 'mongodb'                                                                                                                                        | Required                      |
+| `db.namespace`                    | `string` | The database name                                                                                                                                        | Required if available         |
+| `db.collection.name`              | `string` | The collection being accessed within the database stated in `db.namespace`                                                                               | Required if available         |
+| `db.command.name`                 | `string` | The name of the server command being executed                                                                                                            | Required                      |
+| `db.response.status_code`         | `string` | MongoDB error code represented as a string. This attribute should be added only if an error happens.                                                     | Required if an error happens  |
+| `error.type`                      | `string` | (see [error.type](#errortype-command-spans) below)                                                                                                       | Required if the command fails |
+| `server.port`                     | `int64`  | Server port number                                                                                                                                       | Required                      |
+| `server.address`                  | `string` | Name of the database host, or IP address if name is not known                                                                                            | Required                      |
+| `network.transport`               | `string` | MUST be 'tcp' or 'unix' depending on the protocol                                                                                                        | Required                      |
+| `db.query.summary`                | `string` | (see explanation below)                                                                                                                                  | Required                      |
+| `db.mongodb.server_connection_id` | `int64`  | Server connection id                                                                                                                                     | Required if available         |
+| `db.mongodb.driver_connection_id` | `int64`  | Local connection id                                                                                                                                      | Required if available         |
+| `db.query.text`                   | `string` | Database command that was sent to the server. Content should be equivalent to the `document` field of the CommandStartedEvent of the command monitoring. | Conditional                   |
+| `db.mongodb.cursor_id`            | `int64`  | If a cursor is created or used in the command (see below)                                                                                                | Conditional                   |
+| `db.mongodb.lsid`                 | `string` | Logical session id                                                                                                                                       | Required if available         |
+| `db.mongodb.txn_number`           | `int64`  | Transaction number                                                                                                                                       | Required if available         |
 
 Besides the attributes listed in the table above, drivers MAY add other attributes from the
 [Semantic Conventions for Databases](https://opentelemetry.io/docs/specs/semconv/registry/attributes/db/) that are
@@ -296,9 +370,9 @@ This attribute SHOULD contain:
 
 ###### db.query.text
 
-This attribute contains the full database command executed serialized to extended JSON. If not truncated, the content of
-this attribute SHOULD be equivalent to the `document` field of the CommandStartedEvent of the command monitoring
-excluding the following fields: `lsid`, `$db`, `$clusterTime`, `signature`.
+This attribute contains the full database command executed serialized to Relaxed Extended JSON. If not truncated, the
+content of this attribute SHOULD be equivalent to the `document` field of the CommandStartedEvent of the command
+monitoring excluding the following fields: `lsid`, `$db`, `$clusterTime`, `signature`.
 
 Drivers MUST NOT add this attribute by default. Drivers MUST provide a toggle to enable this attribute. This
 configuration can be implemented with an environment variable
@@ -308,9 +382,22 @@ added and truncated to the provided value (similar to the Logging specification)
 On the `MongoClient` level this configuration can be implemented with a `MongoClient` option, for example,
 `tracing.query_text_max_length`.
 
+<span id="command-cursor-id"></span>
+
 ###### db.mongodb.cursor_id
 
-If the command returns a cursor, or uses a cursor, the `cursor_id` attribute SHOULD be added.
+If the command creates a cursor (e.g., `find`, `aggregate`, `listIndexes`) and the server returns a non-zero cursor id,
+the `cursor_id` attribute MUST be added.
+
+If the command operates on a single existing cursor (e.g., `getMore`), the attribute MUST be added, holding the cursor
+id the driver sent. It MUST still be added when the reply returns a cursor id of `0` to signal the cursor is now
+exhausted; the id the command operated on is the one worth recording.
+
+If a command may operate on several cursors at once (e.g., `killCursors`, whose `cursors` field is an array), the
+attribute MUST be omitted: it is a single `int64` and has no defined value for such a command.
+
+A cursor id of `0` means no server-side cursor remains. Drivers MUST NOT add the attribute with a value of `0`, and MUST
+omit it when a cursor-creating command's reply returns `0`.
 
 ##### Exceptions
 
@@ -321,6 +408,145 @@ available:
 - `exception.message`
 - `exception.type`
 - `exception.stacktrace`
+
+###### error.type (command spans)
+
+Drivers MUST add this attribute to the command span when the command fails. This attribute SHOULD match
+`db.response.status_code` when the command failed with a server error, meaning the server returned an error code in its
+response. Otherwise, this attribute SHOULD be the name of the exception class associated with that command's failure,
+whether or not the operation ultimately raises it to the application: a retry of the same operation may still succeed.
+
+Drivers MUST NOT set this attribute when the command succeeds. Per the
+[OpenTelemetry semantic conventions for `error.type`](https://opentelemetry.io/docs/specs/semconv/registry/attributes/error/#error-type),
+this attribute SHOULD have a low cardinality, because tracing backends use it as a dimension for grouping and alerting
+on failures.
+
+`error.type` is the OpenTelemetry semantic-convention attribute for this purpose, and the name tracing backends
+recognize for it. `exception.type` (see the exception attributes above) is not part of that convention, even though
+drivers also add it to the span. For a non-server error, `error.type` carries the same value as `exception.type`.
+
+#### Propagating Trace Context to the Server
+
+Drivers MUST propagate the trace context of the **command span** to servers that support it, so that server-generated
+spans join the same distributed trace as the driver's spans.
+
+The trace context is carried in an `OP_MSG` section with [`Payload Type 3`](../message/OP_MSG.md), whose payload is a
+single BSON document with the following schema:
+
+```json
+{ "otel": { "traceparent": "<string>" } }
+```
+
+`traceparent` is the [W3C traceparent](https://www.w3.org/TR/trace-context/#traceparent-header) value of the **command
+span**: the propagated context MUST be that of the command span for the command being sent, so server spans join the
+trace as children of the exact command (and retry attempt) that produced them.
+
+Drivers MUST attach the section to a command if and only if all of the following hold:
+
+1. Tracing is enabled for the `MongoClient` (see
+    [Enabling, Disabling, and Configuring OpenTelemetry](#enabling-disabling-and-configuring-opentelemetry)).
+2. The connection's `maxWireVersion` is greater than or equal to 29 (MongoDB 9.0).
+3. A valid `traceparent` value is available from the command span for the command being sent.
+
+A `traceparent` value is valid if and only if it is exactly 55 characters of the form
+`00-<trace-id: 32 lowercase hex>-<parent-id: 16 lowercase hex>-<trace-flags: 2 lowercase hex>` (the field names are
+those of the [W3C traceparent header](https://www.w3.org/TR/trace-context/#traceparent-header); `00` is the version, and
+`parent-id` carries the command span's own span id — the parent of the spans the server creates) and neither the
+trace-id nor the parent-id is all zeroes. This mirrors the server-side validation. If no valid value is available,
+drivers MUST omit the section entirely rather than send an invalid or truncated value. Drivers MUST propagate unsampled
+trace contexts (trace-flags `00`); the sampling decision MUST NOT affect whether the section is attached.
+
+A message MUST NOT contain more than one telemetry section. Commands that carry no command span (for example server
+monitoring, authentication, and security-sensitive commands) naturally send no section.
+
+No tracing data is returned in server responses as part of this feature.
+
+##### Expected Server Behavior
+
+This subsection is non-normative: it describes how servers behave, which this specification does not govern.
+
+The server MAY ignore the propagated trace context entirely, for example when tracing is not enabled on the server, in
+which case no server spans are created for commands the driver sends. Where tracing is enabled on the server, the server
+continues only traces whose `traceparent` marks the trace as sampled, and MAY drop such traces subject to its own rate
+limiting, so a sampled driver trace does not guarantee that server spans are produced. The server does not expose the
+propagated trace context in its diagnostics: the trace id does not appear in server logs, the profiler, `currentOp`, or
+slow-query logs, because the trace context arrives outside the command body.
+
+These behaviors do not affect the requirements above: drivers MUST still propagate the trace context on every eligible
+command regardless of the sampling decision or of whether the server acts on it.
+
+#### Correlating Log Messages with Traces
+
+OpenTelemetry log integrations correlate a log record with a trace by reading the current span when the record is
+created. This section therefore specifies which span is current when a driver emits a log message, not the message's
+contents.
+
+##### Covered Log Messages
+
+The "covering span" of a message is the span the message belongs to.
+
+| Specification                                                                                                  | Log messages                                                                                                                           | Covering span                    |
+| -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| [Command Logging and Monitoring](../command-logging-and-monitoring/command-logging-and-monitoring.md)          | "Command started", "Command succeeded", "Command failed"                                                                               | The command span of that attempt |
+| [Server Selection](../server-selection/server-selection.md)                                                    | "Server selection started", "Server selection succeeded", "Server selection failed", "Waiting for suitable server to become available" | The operation span               |
+| [Connection Monitoring and Pooling](../connection-monitoring-and-pooling/connection-monitoring-and-pooling.md) | "Connection checkout started", "Connection checkout failed", "Connection checked out", "Connection checked in"                         | The operation span               |
+
+The `transaction` span is never a covering span. Inside a transaction, command messages still belong to the command
+span. Server selection and connection checkout messages are emitted before any command span exists, so they belong to
+the operation span, in or out of a transaction.
+
+Other messages are not covered. Pool lifecycle, connection lifecycle ("Connection created", "Connection ready",
+"Connection closed"), topology, and heartbeat messages may come from background work with no covering span. Drivers MAY
+emit them inside a scope that happens to be open, but MUST NOT make a span current in order to emit them. Commands with
+no command span (see [Instrumenting Server Commands](#instrumenting-server-commands)) have no covered messages.
+
+##### Emitting Covered Messages Within the Span Scope
+
+When tracing is enabled, drivers MUST emit each covered message while its covering span is the current span. In
+asynchronous code the driver MUST make the covering span current on whichever thread or callback emits the message, for
+example by re-entering the command span's scope before emitting "Command succeeded" in a completion callback.
+
+The covering span may already have ended, for example when "Connection checked in" is emitted after the operation
+completed. The requirement still applies: the OpenTelemetry Tracing API guarantees that "any mechanisms for putting the
+Span into a Context MUST still work after the Span was ended" and that its span context "may be used even after the Span
+is finished" (see [End](https://opentelemetry.io/docs/specs/otel/trace/api/#end) and
+[Get Context](https://opentelemetry.io/docs/specs/otel/trace/api/#get-context) in the Tracing API specification).
+
+This section does not change span timing. Drivers MUST NOT start a span earlier or end it later than
+[Instrumenting Driver Operations](#instrumenting-driver-operations) and
+[Instrumenting Server Commands](#instrumenting-server-commands) require.
+
+When tracing is disabled, this section does not apply.
+
+##### Trace Context Fields in Log Messages
+
+The Logging specification defines `trace_id`, `span_id`, and `trace_flags` in
+[Trace Context in Log Messages](../logging/logging.md#trace-context-in-log-messages).
+
+- A driver that [logs through a framework](#logging-through-a-framework) MUST NOT add these fields. The application's
+    integration supplies them.
+- A driver with [driver-managed log output](#driver-managed-log-output) SHOULD add them to every covered message, from
+    the covering span, once per message and for all destinations. They MUST be added only when tracing is enabled and
+    the covering span's context is valid (see [Implementation Guidelines](#implementation-guidelines)); otherwise all
+    three MUST be omitted.
+
+The only exception to this SHOULD is a tracing API that cannot expose the current span's trace id and span id without
+the OpenTelemetry SDK, which drivers MUST NOT depend on.
+
+The following non-normative table records the expected classification at the time of writing. Each driver classifies
+itself using [Terms](#terms).
+
+| Driver              | Log emission mechanism                                                                   | Classification              |
+| ------------------- | ---------------------------------------------------------------------------------------- | --------------------------- |
+| Java, Kotlin, Scala | SLF4J                                                                                    | Logging through a framework |
+| C#                  | Microsoft.Extensions.Logging via `LoggingSettings`                                       | Logging through a framework |
+| Python              | `logging` module                                                                         | Logging through a framework |
+| Rust                | `tracing` events                                                                         | Logging through a framework |
+| Ruby                | `logger` module                                                                          | Logging through a framework |
+| Node.js             | `MongoLogger` writing to stderr, stdout, or a `write(log)` object                        | Driver-managed log output   |
+| Go                  | `LogSink` interface without a context parameter; default sink writes to stderr or a file | Driver-managed log output   |
+| C, C++              | `mongoc_structured_log` handler; default handler writes to stderr                        | Driver-managed log output   |
+| PHP                 | Spec-defined messages are produced by the bundled libmongoc default handler              | Driver-managed log output   |
 
 ## Motivation for Change
 
@@ -357,6 +583,7 @@ The OpenTelemetry specification covers all driver operations including but not l
 | `dropCollection`         | [tests/operation/drop_collection.yml](tests/operation/drop_collection.yml)     |
 | `dropIndexes`            | [tests/operation/drop_indexes.yml](tests/operation/drop_indexes.yml)           |
 | `find`                   | [tests/operation/find.yml](tests/operation/find.yml)                           |
+| `getMore`                | [tests/operation/get_more.yml](tests/operation/get_more.yml)                   |
 | `listCollections`        | [tests/operation/list_collections.yml](tests/operation/list_collections.yml)   |
 | `listDatabases`          | [tests/operation/list_databases.yml](tests/operation/list_databases.yml)       |
 | `listIndexes`            | [tests/operation/list_indexes.yml](tests/operation/list_indexes.yml)           |
@@ -373,13 +600,14 @@ The OpenTelemetry specification covers all driver operations including but not l
 ## Backwards Compatibility
 
 Introduction of OpenTelemetry in new driver versions should not significantly affect existing applications that do not
-enable OpenTelemetry. However, since the no-op tracing operation may introduce some performance degradation (though it
-should be negligible), customers should be informed of this feature and how to disable it completely.
+enable OpenTelemetry. However, since the disabled instrumentation may introduce some performance degradation (see
+[Performance Implications section](#performance-implications)), customers should be informed of this feature and how to
+minimize performance impact.
 
 If a driver is used in an application that has OpenTelemetry enabled, customers will see traces from the driver in their
 OpenTelemetry backends. This may be unexpected and MAY cause negative effects in some cases (e.g., the OpenTelemetry
 backend MAY not have enough capacity to process new traces). Customers should be informed of this feature and how to
-disable it completely.
+disable tracing.
 
 ## Security Implication
 
@@ -387,6 +615,93 @@ Drivers MUST take care to avoid exposing sensitive information (e.g. authenticat
 SHOULD follow the
 [Security](https://github.com/mongodb/specifications/blob/master/source/command-logging-and-monitoring/command-logging-and-monitoring.md#security)
 guidance of the Command Logging and Monitoring spec.
+
+## Performance Implications
+
+Drivers MUST measure the performance impact of their OpenTelemetry implementations as described in
+[Benchmarking](#benchmarking), and SHOULD follow the [Implementation Guidelines](#implementation-guidelines). This
+specification sets no numeric limit: the cost depends on the language runtime, the host and the workload. In this
+section, "SDK" means the tracer implementation a host application installs; where tracing is built into the runtime, it
+means the component that subscribes to and records the runtime's spans.
+
+### Implementation Guidelines
+
+Not every span is recorded, for two reasons. First, when no SDK is installed and the current context holds no valid
+span, the tracing API returns a span whose context is not valid: its trace id and span id are all zeroes. Such a span is
+never recorded, and it cannot be a parent or be propagated. Drivers check this with
+[IsValid](https://opentelemetry.io/docs/specs/otel/trace/api/#isvalid) in the OpenTelemetry API, or the tracing API's
+equivalent.
+
+Second, a span with a valid context may still not be recorded: the sampler decided to drop it, or no SDK is installed
+and the context came from an upstream service. Drivers check this with
+[IsRecording](https://opentelemetry.io/docs/specs/otel/trace/api/#isrecording) in the OpenTelemetry API, or the tracing
+API's equivalent.
+
+Both checks need a span that has already been created, so a driver chooses the attributes to provide at creation before
+it knows whether the span will be recorded. Those attributes are built even for spans that are dropped, but only they
+are visible to the sampler. Keeping the creation set small and deferring the rest is an acceptable trade-off: only
+custom samplers keying on deferred attributes are affected.
+
+Drivers SHOULD:
+
+1. Create a span with a minimum set of attributes that are cheap to create. The recommended set for command spans is
+    `db.system.name`, `db.namespace`, `db.collection.name`, `db.command.name`, `server.address`, `server.port`,
+    `network.transport`, `db.mongodb.server_connection_id`, and `db.mongodb.driver_connection_id`. The recommended set
+    for operation spans is `db.system.name`, `db.namespace`, `db.collection.name`, and `db.operation.name`.
+2. After creating the span, check whether its context is valid. If not, skip all span work: making the span current,
+    adding attributes, recording the outcome, and ending the span.
+3. Otherwise, check whether the span is being recorded:
+    - If it is, add the rest of the attributes and record the outcome (status, error attributes, and exceptions).
+    - If it is not, add no more attributes and do not record the outcome. The span is still made current, so that the
+        spans created within it are nested under it and its context is
+        [propagated](#propagating-trace-context-to-the-server).
+
+Note that when a host application samples at the collector rather than in process (tail-based sampling), it configures
+the in-process sampler to record every span; the guidance above then yields no saving, and the driver-side cost is that
+of the `sdk-always` configuration plus the cost of exporting every span.
+
+Drivers SHOULD compute values that do not change during the life of an object once, and reuse them: connection
+attributes for the life of a connection, operation names per operation type, the formatted session id per server
+session. Such caches MUST be safe for concurrent use.
+
+### Benchmarking
+
+Drivers MUST benchmark the following configurations, and record the overhead of each relative to the baseline as a
+metric of its own. The benchmark harness, not the driver, installs and configures the SDK and its sampler for the SDK
+configurations. No configuration has an active parent span, so that `api-only` produces no valid span in any driver.
+
+| Configuration | Tracing setup                                                                                     |
+| :------------ | :------------------------------------------------------------------------------------------------ |
+| `off`         | tracing disabled; the baseline                                                                    |
+| `api-only`    | tracing enabled; no SDK, so every tracing call is a no-op                                         |
+| `sdk-ratio`   | tracing enabled; SDK installed; `TraceIdRatioBased` sampler with a representative ratio (e.g. 1%) |
+| `sdk-always`  | tracing enabled; SDK installed; every span sampled                                                |
+
+The differences between consecutive configurations are meaningful: `off` → `api-only` is the cost of the driver's own
+code, which drivers control, and `api-only` → `sdk-ratio` → `sdk-always` adds the cost of the SDK and of recording. If
+`sdk-ratio` costs nearly as much as `sdk-always`, attribute building is not gated on the sampling decision.
+
+Additionally, when a driver first releases OpenTelemetry support, it SHOULD compare its default configuration (normally
+`off`) once against the commit before OpenTelemetry support was added, and record the overhead it measures.
+
+Drivers MUST use their standardized performance testing infrastructure (see
+[Performance Benchmarking](../benchmarking/benchmarking.md)) rather than a purpose-built OpenTelemetry benchmark.
+
+Drivers MUST measure the `Small doc insertOne` and `Find one by ID` tasks, through both the synchronous and the
+asynchronous API where a driver has both.
+
+The overheads measured are small differences between two noisy numbers. Drivers SHOULD run the whole set of
+configurations interleaved and rotate their order between repetitions, run compared configurations on the same host, and
+judge the trend over several runs rather than a single run against a threshold.
+
+Drivers SHOULD run the benchmarks in the runtime's default production configuration, with warm-up and iterations as in
+[Performance Benchmarking](../benchmarking/benchmarking.md).
+
+Drivers MAY also record the CPU time per operation alongside the throughput score: it excludes waiting on the server, so
+it is usually less noisy than throughput.
+
+SDK configurations SHOULD NOT install an exporter or a span processor. Spans are still sampled and recorded without
+them; processing cost depends on the host application's choice of processor.
 
 ## Future Work
 
@@ -422,3 +737,79 @@ tracing may have unexpected negative outcome.
 Further, we already have two attributes that configure tracing, and we expect there might be more.
 
 A URI options can be added later if we realise our users need it, while the opposite is not easily accomplished.
+
+### Wire protocol version gate instead of a hello capability
+
+An alternative was for servers to advertise support via a `hello` response field. Gating on `maxWireVersion` was chosen
+instead: the wire protocol version acts as the schema contract for the telemetry payload, so drivers know exactly which
+fields a server accepts, and any future payload additions require a wire version bump rather than a second, parallel
+negotiation mechanism.
+
+### BSON document instead of a bare traceparent string
+
+Carrying the traceparent inside a BSON document allows future propagation fields to be added to the same section without
+redesigning the payload format.
+
+### Log correlation relies on the current span rather than on log message fields
+
+Every OpenTelemetry log integration (Java MDC bridges, Python `LoggingInstrumentor`, .NET `ActivityTrackingOptions`,
+Rust `tracing-opentelemetry`, Node.js logger instrumentations, Ruby `opentelemetry-instrumentation-logger`) reads the
+current span when a record is created. A driver that [logs through such a framework](#logging-through-a-framework) gets
+correlation for free if it emits each message while the right span is current. Writing the trace id and span id into
+messages instead would duplicate what the integration adds. It would also not help on its own: if a message is emitted
+while a different span is current, the integration and the driver stamp two different span ids on the same line. When
+this section was written, two implementations with native tracing emitted "Command started" under the operation span and
+"Command succeeded" under the command span, so the scope requirement addresses an observed problem, not a hypothetical
+one.
+
+### Trace context fields only for driver-managed log output
+
+When no integration can read the trace context, the driver is the only component that can add the trace id and span id,
+so the fields are limited to drivers with driver-managed log output. The criterion is whether the receiver can read the
+trace context, not who owns the output. Go's `LogSink` is application code, yet it receives no `context.Context`, so it
+falls on the driver-managed side.
+
+The field names follow OpenTelemetry's convention for trace context in non-OTLP log formats, so backends recognise them.
+They are added once per message rather than per destination, because the driver cannot know where a user callback
+forwards a record. If a record is forwarded into an instrumented framework, the driver and the integration write the
+same names, and the same values, since the scope requirement applies to these drivers too.
+
+### Prose tests for log correlation
+
+The unified test runner cannot observe which span was current when a message was emitted, and `runOnRequirements` cannot
+express "drivers with [driver-managed log output](#driver-managed-log-output)". A unified test skipped by half the
+drivers would read as non-compliance. Prose tests describe both checks once and let each driver run what applies.
+
+## Changelog
+
+- 2026-11-12: Added the Correlating Log Messages with Traces section: covered log messages MUST be emitted while their
+    covering span is current, and drivers with driver-managed log output SHOULD add the trace context fields defined in
+    the Logging specification (DRIVERS-3739).
+
+- 2026-11-04: Added the Performance Implications section (DRIVERS-3620).
+
+- 2026-10-26: Added a non-normative description of expected server behavior for propagated trace context: the server may
+    ignore it, may continue only sampled traces and may drop them under its own rate limiting, and does not expose it in
+    server diagnostics such as logs, the profiler, `currentOp`, or slow-query logs.
+
+- 2026-08-19: Specified the `error.type` attribute on command spans, which drivers MUST add when a command fails and
+    which matches `db.response.status_code` when the command failed with a server error and is otherwise the name of the
+    exception class associated with that command's failure. Specified that drivers MUST NOT set it when the command
+    succeeds, that it SHOULD have a low cardinality, and that operation spans MUST NOT carry it unless the operation
+    itself fails, in which case it matches the operation span's `exception.type`.
+
+- 2026-08-11: Specified that each `getMore` command is nested under its own new operation span, sibling to the operation
+    span of the command that created the cursor, when the caller drives cursor iteration. Specified that
+    `db.mongodb.cursor_id` MUST be added to operation spans and to command spans that create a cursor with a non-zero id
+    or that operate on a single existing cursor, and MUST be omitted rather than set to `0` when no server-side cursor
+    remains.
+
+- 2026-07-31: Allowed the `update` test to accept `multi` and `upsert` at their default values, and added `initialData`
+    to the operation tests that create or modify collections.
+
+- 2026-07-21: Add trace context propagation to the server via the `OP_MSG` telemetry section (DRIVERS-3454).
+
+- 2026-06-16: Clarified that the `db.query.text` attribute should be serialized to Relaxed Extended JSON.
+
+- 2026-02-09: Renamed `db.system` to `db.system.name` according to the corresponding update of OpenTelemetry semantic
+    conventions.

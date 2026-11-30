@@ -1,6 +1,6 @@
 {
   "description": "commit",
-  "schemaVersion": "1.3",
+  "schemaVersion": "1.30",
   "runOnRequirements": [
     {
       "minServerVersion": "4.0",
@@ -209,6 +209,9 @@
                   "readConcern": {
                     "afterClusterTime": {
                       "$$exists": true
+                    },
+                    "level": {
+                      "$$exists": false
                     }
                   },
                   "lsid": {
@@ -533,6 +536,11 @@
     },
     {
       "description": "write concern error on commit",
+      "runOnRequirements": [
+        {
+          "dsc": "forbid"
+        }
+      ],
       "operations": [
         {
           "object": "session0",
@@ -870,6 +878,9 @@
                   "readConcern": {
                     "afterClusterTime": {
                       "$$exists": true
+                    },
+                    "level": {
+                      "$$exists": false
                     }
                   },
                   "lsid": {
@@ -1040,7 +1051,12 @@
                   ],
                   "ordered": true,
                   "readConcern": {
-                    "$$exists": false
+                    "afterClusterTime": {
+                      "$$exists": true
+                    },
+                    "level": {
+                      "$$exists": false
+                    }
                   },
                   "lsid": {
                     "$$sessionLsid": "session1"
@@ -1196,7 +1212,12 @@
                   ],
                   "ordered": true,
                   "readConcern": {
-                    "$$exists": false
+                    "afterClusterTime": {
+                      "$$exists": true
+                    },
+                    "level": {
+                      "$$exists": false
+                    }
                   },
                   "lsid": {
                     "$$sessionLsid": "session1"

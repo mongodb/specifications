@@ -26,6 +26,13 @@
       }
     }
   ],
+  "initialData": [
+    {
+      "collectionName": "test",
+      "databaseName": "operation-delete",
+      "documents": []
+    }
+  ],
   "tests": [
     {
       "description": "delete elements",
@@ -50,7 +57,7 @@
             {
               "name": "delete operation-delete.test",
               "attributes": {
-                "db.system": "mongodb",
+                "db.system.name": "mongodb",
                 "db.namespace": "operation-delete",
                 "db.collection.name": "test",
                 "db.operation.name": "delete",
@@ -60,7 +67,7 @@
                 {
                   "name": "delete",
                   "attributes": {
-                    "db.system": "mongodb",
+                    "db.system.name": "mongodb",
                     "db.command.name": "delete",
                     "db.namespace": "operation-delete",
                     "db.collection.name": "test",

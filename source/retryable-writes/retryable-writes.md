@@ -1,7 +1,6 @@
 # Retryable Writes
 
 - Status: Accepted
-- Minimum Server Version: 3.6
 
 ______________________________________________________________________
 
@@ -18,6 +17,11 @@ obtain a write result (e.g. network error or "not writable primary" error after 
 specification will outline how an API for retryable write operations will be implemented in drivers. The specification
 will define an option to enable retryable writes for an application and describe how a transaction ID will be provided
 to write commands executed therein.
+
+The changes in this specification are related to but distinct from the retryability behaviors defined in the
+[Client Backpressure Specification](../client-backpressure/client-backpressure.md), which defines a retryability
+mechanism for all commands under certain server conditions. Unless otherwise noted, the changes in this specification
+refer only to the retryability behaviors summarized above.
 
 ## META
 
@@ -43,10 +47,10 @@ specification. This object is always associated with a server session; however, 
 that creating a ClientSession will not always entail creation of a new server session. The name of this object MAY vary
 across drivers.
 
-**Retryable Error**
+**Retryable Write Error**
 
 An error is considered retryable if it has a RetryableWriteError label in its top-level "errorLabels" field. See
-[Determining Retryable Errors](#determining-retryable-errors) for more information.
+[Determining Retryable Write Errors](#determining-retryable-write-errors) for more information.
 
 Additional terms may be defined in the [Driver Session](../sessions/driver-sessions.md) specification.
 
@@ -78,35 +82,18 @@ individual write operation.
 
 #### Supported Server Versions
 
-Like sessions, retryable writes require a MongoDB 3.6 replica set or shard cluster operating with feature compatibility
-version 3.6 (i.e. the `{setFeatureCompatibilityVersion: 3.6}` administrative command has been run on the cluster).
-Drivers MUST verify server eligibility by ensuring that `maxWireVersion` is at least six, the
-`logicalSessionTimeoutMinutes` field is present in the server's `hello` or legacy hello response, and the server type is
+Retryable writes require a server that supports sessions (i.e. the `logicalSessionTimeoutMinutes` field is present in
+the server's `hello` or legacy hello response). Drivers MUST verify server eligibility by ensuring that the
+`logicalSessionTimeoutMinutes` field is present in the server's `hello` or legacy hello response and the server type is
 not standalone.
-
-Retryable writes are only supported by storage engines that support document-level locking. Notably, that excludes the
-MMAPv1 storage engine which is available in both MongoDB 3.6 and 4.0. Since `retryWrites` defaults to `true`, Drivers
-MUST raise an actionable error message when the server returns code 20 with errmsg starting with "Transaction numbers".
-The replacement error message MUST be:
-
-```text
-This MongoDB deployment does not support retryable writes. Please add
-retryWrites=false to your connection string.
-```
 
 If the server selected for the first attempt of a retryable write operation does not support retryable writes, drivers
 MUST execute the write as if retryable writes were not enabled. Drivers MUST NOT include a transaction ID in the write
 command and MUST not retry the command under any circumstances.
 
-In a sharded cluster, it is possible that mongos may appear to support retryable writes but one or more shards in the
-cluster do not (e.g. replica set shard is configured with feature compatibility version 3.4, a standalone is added as a
-new shard). In these rare cases, a write command that fans out to a shard that does not support retryable writes may
-partially fail and an error may be reported in the write result from mongos (e.g. `writeErrors` array in the bulk write
-result). This does not constitute a retryable error. Drivers MUST relay such errors to the user.
-
 #### Supported Write Operations
 
-MongoDB 3.6 will support retryability for some, but not all, write operations.
+MongoDB supports retryability for some, but not all, write operations.
 
 Supported single-statement write operations include `insertOne()`, `updateOne()`, `replaceOne()`, `deleteOne()`,
 `findOneAndDelete()`, `findOneAndReplace()`, and `findOneAndUpdate()`.
@@ -132,8 +119,7 @@ Write commands specifying an unacknowledged write concern (e.g. `{w: 0})`) do no
 MUST NOT add a transaction ID to any write command with an unacknowledged write concern executed within a MongoClient
 where retryable writes have been enabled. Drivers MUST NOT retry these commands.
 
-Write commands where a single statement might affect multiple documents will not be initially supported by MongoDB 3.6,
-although this may change in the future. This includes an
+Write commands where a single statement might affect multiple documents are not supported. This includes an
 [update](https://www.mongodb.com/docs/manual/reference/command/update/) command where any statement in the updates
 sequence specifies a `multi` option of `true` or a
 [delete](https://www.mongodb.com/docs/manual/reference/command/delete/) command where any statement in the `deletes`
@@ -146,27 +132,25 @@ eligibility for each write command sent as part of the `bulkWrite()` (after orde
 Write commands other than [insert](https://www.mongodb.com/docs/manual/reference/command/insert/),
 [update](https://www.mongodb.com/docs/manual/reference/command/update/),
 [delete](https://www.mongodb.com/docs/manual/reference/command/delete/), or
-[findAndModify](https://www.mongodb.com/docs/manual/reference/command/findAndModify/) will not be initially supported by
-MongoDB 3.6, although this may change in the future. This includes, but is not limited to, an
-[aggregate](https://www.mongodb.com/docs/manual/reference/command/aggregate/) command using a write stage (e.g. `$out`,
-`$merge`). Drivers MUST NOT add a transaction ID to these commands and MUST NOT retry these commands if they fail to
-return a response.
+[findAndModify](https://www.mongodb.com/docs/manual/reference/command/findAndModify/) are not supported. This includes,
+but is not limited to, an [aggregate](https://www.mongodb.com/docs/manual/reference/command/aggregate/) command using a
+write stage (e.g. `$out`, `$merge`). Drivers MUST NOT add a transaction ID to these commands and MUST NOT retry these
+commands if they fail to return a response.
 
 #### Retryable Writes Within Transactions
 
-In MongoDB 4.0 the only supported retryable write commands within a transaction are `commitTransaction` and
-`abortTransaction`. Therefore drivers MUST NOT retry write commands within transactions even when `retryWrites` has been
-set to true on the `MongoClient`. In addition, drivers MUST NOT add the `RetryableWriteError` label to any error that
-occurs during a write command within a transaction (excepting `commitTransation` and `abortTransaction`), even when
-`retryWrites` has been set to true on the `MongoClient`.
+The only supported retryable write commands within a transaction are `commitTransaction` and `abortTransaction`.
+Therefore drivers MUST NOT retry write commands within transactions even when `retryWrites` has been set to true on the
+`MongoClient`. In addition, drivers MUST NOT add the `RetryableWriteError` label to any error that occurs during a write
+command within a transaction (excepting `commitTransaction` and `abortTransaction`), even when `retryWrites` has been
+set to true on the `MongoClient`.
 
 ### Implementing Retryable Writes
 
-#### Determining Retryable Errors
+#### Determining Retryable Write Errors
 
-When connected to a MongoDB instance that supports retryable writes (versions 3.6+), the driver MUST treat all errors
-with the RetryableWriteError label as retryable. This error label can be found in the top-level "errorLabels" field of
-the error.
+The driver MUST treat all errors with the RetryableWriteError label as retryable. This error label can be found in the
+top-level "errorLabels" field of the error.
 
 ##### RetryableWriteError Labels
 
@@ -317,21 +301,43 @@ Drivers MUST then retry the operation as many times as necessary until any one o
 
 - CSOT is not enabled and one retry was attempted.
 
-For each retry attempt, drivers MUST select a writable server. In a sharded cluster, the server on which the operation
-failed MUST be provided to the server selection mechanism as a deprioritized server.
+For each retry attempt, drivers MUST select a writable server. For sharded clusters, the server address on which the
+operation failed MUST be provided to the server selection mechanism as a member of the deprioritized server address
+list. For all other topologies, the server address on which the operation failed MUST be provided to the server
+selection mechanism as a member of the deprioritized server address list only if the error is labelled with
+`SystemOverloadedError`. This requirement preserves the existing behavior of retryable writes for non-overload errors.
 
 If the driver cannot select a server for a retry attempt or the selected server does not support retryable writes,
 retrying is not possible and drivers MUST raise the retryable error from the previous attempt. In both cases, the caller
 is able to infer that an attempt was made.
 
 If a retry attempt also fails, drivers MUST update their topology according to the SDAM spec (see:
-[Error Handling](../server-discovery-and-monitoring/server-discovery-and-monitoring.md#error-handling)). If an error
-would not allow the caller to infer that an attempt was made (e.g. connection pool exception originating from the
-driver) or the error is labeled "NoWritesPerformed", the error from the previous attempt should be raised. If all server
-errors are labeled "NoWritesPerformed", then the first error should be raised.
+[Error Handling](../server-discovery-and-monitoring/server-discovery-and-monitoring.md#error-handling)).
+
+If the driver is unable to retry an operation, an error MUST be returned to the user. Some errors that a driver
+encounters indicate that no writes were attempted (i.e., the operation is a no-op). These errors include any client-side
+error that occurs before a command is sent (e.g., a server selection or connection checkout error) or any server error
+with the `NoWritesPerformed` error label. When the driver encounters multiple errors, the driver MUST ensure that if an
+error has been encountered which indicates that a write was attempted, this error is returned. This behavior is
+summarized below in the following rules:
+
+- If the driver has encountered only errors that indicate write attempts were made, the most recently encountered error
+    must be returned.
+- If all errors indicate no attempt was made (e.g., all errors contain the `NoWritesPerformed` error label or are
+    client-side errors before a command is sent), the first error encountered must be returned.
+- If the driver has encountered some errors which indicate a write attempt was made and some which indicate no write
+    attempt was made (e.g., a retryable server error followed by a checkout error), the most recently encountered error
+    which indicates a write attempt occurred must be returned.
 
 If a driver associates server information (e.g. the server address or description) with an error, the driver MUST ensure
 that the reported server information corresponds to the server that originated the error.
+
+> [!NOTE]
+> The rules above and the pseudocode below only demonstrate the rules for retryable writes as outlined in this
+> specification. For simplicity, and to make the retryable writes rules easier to follow, the pseudocode was
+> intentionally unmodified. For a pseudocode block that contains both retryable writes logic as defined in this
+> specification and backoff retryabilitity as defined in the client backpressure specification, see the pseudocode in
+> the [Backpressure Specification](../client-backpressure/client-backpressure.md).
 
 The above rules are implemented in the following pseudo-code:
 
@@ -340,10 +346,6 @@ The above rules are implemented in the following pseudo-code:
  * Checks if a server supports retryable writes.
  */
 function isRetryableWritesSupported(server) {
-  if (server.getMaxWireVersion() < RETRYABLE_WIRE_VERSION) {
-    return false;
-  }
-
   if ( ! server.hasLogicalSessionTimeoutMinutes()) {
     return false;
   }
@@ -377,6 +379,7 @@ function executeRetryableWrite(command, session) {
 
   Exception previousError = null;
   retrying = false;
+  deprioritizedServers = [];
   while true {
     try {
       return executeCommand(server, retryableCommand);
@@ -418,13 +421,17 @@ function executeRetryableWrite(command, session) {
     }
 
     /*
-     * We try to select server that is not the one that failed by passing the
-     * failed server as a deprioritized server.
+     * We try to select a server that has not already failed by adding the
+     * failed server to the list of deprioritized servers passed to selectServer.
      * If we cannot select a writable server, do not proceed with retrying and
      * throw the previous error. The caller can then infer that an attempt was
      * made and failed. */
+    // Sharded clusters deprioritize on all retryable errors.
+    // Other topologies only deprioritize on overload errors.
     try {
-      deprioritizedServers = [ server ];
+      if server.isSharded || previousError.hasLabel("SystemOverloadedError") {
+        deprioritizedServers.push(server.address);
+      }
       server = selectServer("writable", deprioritizedServers);
     } catch (Exception ignoredError) {
       throw previousError;
@@ -659,18 +666,6 @@ Since the initial release of retryable writes in MongoDB 3.6 testing showed that
 was sufficiently small that there was no risk in changing the default. Additionally, the fact that some operations
 continue to be unsupported for retryable writes (updateMany and deleteMany) does not seem to pose a problem in practice.
 
-### Why do drivers have to parse errmsg to determine storage engine support?
-
-There is no reliable way to determine the storage engine in use for shards in a sharded cluster, and replica sets (and
-shards) can have mixed deployments using different storage engines on different members. This is especially true when a
-replica set or sharded cluster is being upgraded from one storage engine to another. This could be common when upgrading
-to MongoDB 4.2, where MMAPv1 is no longer supported.
-
-The server returns error code 20 (IllegalOperation) when the storage engine doesn't support document-level locking and
-txnNumbers. Error code 20 is used for a large number of different error cases in the server so we need some other way to
-differentiate this error case from any other. The error code and errmsg are the same in MongoDB 3.6 and 4.0, and the
-same from a replica set or sharded cluster (mongos just forwards the error from the shard's replica set).
-
 ### Why does the driver only add the RetryableWriteError label to errors that occur on a MongoClient with retryWrites set to true?
 
 The driver does this to maintain consistency with the MongoDB server. Servers that support the RetryableWriteError label
@@ -679,6 +674,17 @@ which only happens when the retryWrites option is true on the client. For the dr
 retryWrites is not true would be inconsistent with the server and potentially confusing to developers.
 
 ## Changelog
+
+- 2026-06-17: Remove pre-4.2 version references;
+
+- 2026-02-19: Clarified that server deprioritization on replica sets only occurs for `SystemOverloadedError` errors.
+
+- 2026-02-11: Clarified that the retry logic and pseudocode does not include the modifications required by client
+    backpressure.
+
+- 2026-01-14: Clarify which error to return when more than one error with the `NoWritesPerformed` label is encountered.
+
+- 2025-12-08: Clarified that server deprioritization during retries must use a list of server addresses.
 
 - 2024-05-08: Add guidance for client-level `bulkWrite()` retryability.
 

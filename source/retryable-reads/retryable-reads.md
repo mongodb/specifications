@@ -1,7 +1,6 @@
 # Retryable Reads
 
 - Status: Accepted
-- Minimum Server Version: 3.6
 
 ______________________________________________________________________
 
@@ -14,6 +13,11 @@ This specification will
 
 - outline how an API for retryable read operations will be implemented in drivers
 - define an option to enable retryable reads for an application.
+
+The changes in this specification are related to but distinct from the retryability behaviors defined in the
+[Client Backpressure Specification](../client-backpressure/client-backpressure.md), which defines a retryability
+mechanism for all commands under certain server conditions. Unless otherwise noted, the changes in this specification
+refer only to the retryability behaviors summarized above.
 
 ## META
 
@@ -79,19 +83,6 @@ For example, a driver may use `retry_reads` instead of `retryReads`. For any oth
 the defined name but MAY deviate to comply with their existing conventions.
 
 ### Requirements for Retryable Reads
-
-#### Supported Server Versions
-
-Drivers MUST verify server eligibility by ensuring that `maxWireVersion` is at least 6 because retryable reads require a
-MongoDB 3.6 standalone, replica set or shard cluster, MongoDB 3.6 server wire version is 6 as defined in the
-[Server Wire version and Feature List specification](../wireversion-featurelist/wireversion-featurelist.md).
-
-The minimum server version is 3.6 because
-
-1. It gives us version parity with retryable writes.
-2. It forces the retry attempt(s) to use the same implicit session, which would make it it easier to track operations
-    and kill any errant longer running operation.
-3. It limits the scope of the implementation (`OP_QUERY` will not need to be supported).
 
 #### Supported Read Operations
 
@@ -185,7 +176,6 @@ Drivers MUST attempt to execute the read command exactly once and allow any erro
 following conditions:
 
 - if retryable reads is not enabled **or**
-- if the selected server does not support retryable reads **or**
 - if the session in a transaction
 
 By allowing the error to propagate, the caller is able to infer that one attempt was made.
@@ -195,7 +185,6 @@ By allowing the error to propagate, the caller is able to infer that one attempt
 Drivers MUST only attempt to retry a read command if
 
 - retryable reads are enabled **and**
-- the selected server supports retryable reads **and**
 - the previous attempt yields a retryable error
 
 ##### 3. Deciding to allow retry, encountering the initial retryable error, and selecting a server
@@ -207,12 +196,17 @@ capture this original retryable error. Drivers should then proceed with selectin
 
 ###### 3a. Selecting the server for retry
 
-In a sharded cluster, the server on which the operation failed MUST be provided to the server selection mechanism as a
-deprioritized server.
+For sharded clusters, the server address on which the operation failed MUST be provided to the server selection
+mechanism as a member of the deprioritized server address list.
 
-If the driver cannot select a server for a retry attempt or the newly selected server does not support retryable reads,
-retrying is not possible and drivers MUST raise the previous retryable error. In both cases, the caller is able to infer
-that an attempt was made.
+For all other topologies, the server address on which the operation failed MUST be provided to the server selection
+mechanism as a member of the deprioritized server address list only if the error is labelled with
+`SystemOverloadedError`. All other retryable errors MUST NOT cause the server address to be added to the deprioritized
+server address list. This requirement preserves the existing behavior of retryable reads for non-overload errors and
+avoids unintended consequences for operations utilizing primaryPreferred and secondaryPreferred read preferences.
+
+If the driver cannot select a server for a retry attempt, retrying is not possible and drivers MUST raise the previous
+retryable error. In this case, the caller is able to infer that an attempt was made.
 
 ###### 3b. Sending an equivalent command for a retry attempt
 
@@ -267,14 +261,14 @@ The following pseudocode for executing retryable read commands has been adapted 
 [the pseudocode for executing retryable write commands](../retryable-writes/retryable-writes.md#executing-retryable-write-commands)
 and reflects the flow described above.
 
-```typescript
-/**
- * Checks if a connection supports retryable reads.
- */
-function isRetryableReadsSupported(connection) {
-  return connection.MaxWireVersion >= RETRYABLE_READS_MIN_WIRE_VERSION);
-}
+> [!NOTE]
+> The rules above and the pseudocode below only demonstrate the rules for retryable reads as outlined in this
+> specification. For simplicity, and to make the retryable reads rules easier to follow, the pseudocode was
+> intentionally unmodified. For a pseudocode block that contains both retryable reads logic as defined in this
+> specification and backoff retryabilitity as defined in the client backpressure specification, see the pseudocode in
+> the [Backpressure Specification](../client-backpressure/client-backpressure.md).
 
+```typescript
 /**
  * Executes a read command in the context of a MongoClient where a retryable
  * read have been enabled. The session parameter may be an implicit or
@@ -284,6 +278,7 @@ function executeRetryableRead(command, session) {
   Exception previousError = null;
   retrying = false;
   Server previousServer = null;
+  deprioritizedServers = [];
   while true {
     if (previousError != null) {
       retrying = true;
@@ -292,9 +287,13 @@ function executeRetryableRead(command, session) {
       if (previousServer == null) {
         server = selectServer();
       } else {
-        // If a previous attempt was made, deprioritize the previous server
+        // If a previous attempt was made, deprioritize the previous server address
         // where the command failed.
-        deprioritizedServers = [ previousServer ];
+        // Sharded clusters deprioritize on all retryable errors.
+        // Other topologies only deprioritize on overload errors.
+        if previousServer.isSharded || previousError.hasLabel("SystemOverloadedError") {
+          deprioritizedServers.push(previousServer.address);
+        }
         server = selectServer(deprioritizedServers);
       }
     } catch (ServerSelectionException exception) {
@@ -320,23 +319,17 @@ function executeRetryableRead(command, session) {
       if (timeoutMS != null && isExpired(timeoutMS) {
         throw previousError;
       }
+      /* CSOT is not enabled, and we have already tried once */
+      if (timeoutMS == null && retrying) {
+        throw previousError;
+      }
       continue;
     }
 
-    if ( !isRetryableReadsSupported(connection) || session.inTransaction()) {
-      /* If this is the first loop iteration and we determine that retryable
-       * reads are not supported, execute the command once and allow any
-       * errors to propagate */
-
-      if (previousError == null) {
-        return executeCommand(connection, command);
-      }
-
-      /* If the server selected for retrying is too old, throw the previous error.
-       * The caller can then infer that an attempt was made and failed. This case
-       * is very rare, and likely means that the cluster is in the midst of a
-       * downgrade. */
-      throw previousError;
+    if (session.inTransaction()) {
+      /* Retryable reads are disabled within a transaction; execute the command
+       * once and allow any errors to propagate */
+      return executeCommand(connection, command);
     }
 
     /* NetworkException and NotWritablePrimaryException are both retryable errors. If
@@ -357,6 +350,12 @@ function executeRetryableRead(command, session) {
     } catch (NotWritablePrimaryException notPrimaryError) {
       updateTopologyDescriptionForNotWritablePrimaryError(server, notPrimaryError);
       previousError = notPrimaryError;
+      previousServer = server;
+    } catch (Exception error when error.code in RETRYABLE_ERROR_CODES) {
+      /* Catches remaining server errors with retryable error codes as defined
+       * in the Retryable Error section. */
+      updateTopologyDescriptionForError(server, error);
+      previousError = error;
       previousServer = server;
     } catch (DriverException error) {
       if ( previousError != null ) {
@@ -473,8 +472,6 @@ None.
     [retryable writes specification](../retryable-writes/retryable-writes.md) may also need to be reflected in the
     retryable reads specification, and vice versa.
 3. We may revisit the decision not retry `Cursor.getMore()` (see [Q&A](#qa)).
-4. Once [DRIVERS-560](https://jira.mongodb.org/browse/DRIVERS-560) is resolved, tests will be added to allow testing
-    Retryable Reads on MongoDB 3.6. See the [test plan](./tests/README.md) for additional information.
 
 ## Q&A
 
@@ -546,6 +543,15 @@ reads because the resilience benefit of retryable reads outweighs the minor risk
 any customers experiencing degraded performance can simply disable `retryableReads`.
 
 ## Changelog
+
+- 2026-06-17: Remove pre-4.2 version references.
+
+- 2026-02-19: Clarified that server deprioritization on replica sets only occurs for `SystemOverloadedError` errors.
+
+- 2026-02-11: Clarified that the retry logic and pseudocode does not include the modifications required by client
+    backpressure.
+
+- 2025-12-08: Clarified that server deprioritization during retries must use a list of server addresses.
 
 - 2024-04-30: Migrated from reStructuredText to Markdown.
 

@@ -15,6 +15,11 @@ createEntities:
       database: *database0
       collectionName: &collectionName0 test
 
+initialData:
+  - collectionName: *collectionName0
+    databaseName: *databaseName0
+    documents: []
+
 tests:
   - description: update one element
     operations:
@@ -31,7 +36,7 @@ tests:
         spans:
           - name: update operation-update.test
             attributes:
-              db.system: mongodb
+              db.system.name: mongodb
               db.namespace: *databaseName0
               db.collection.name: *collectionName0
               db.operation.name: update
@@ -40,7 +45,7 @@ tests:
             nested:
               - name: update
                 attributes:
-                  db.system: mongodb
+                  db.system.name: mongodb
                   db.namespace: operation-update
                   db.collection.name: *collectionName0
                   db.command.name: update
@@ -63,4 +68,10 @@ tests:
                         update: test
                         ordered: true
                         txnNumber: { $$unsetOrMatches: 1 }
-                        updates: [ { "q": { "_id": 1 }, "u": { "$inc": { "x": 1 } } } ]
+                        # multi and upsert are optional: drivers may either omit them or send
+                        # them at their default values.
+                        updates:
+                          - q: { _id: 1 }
+                            u: { $inc: { x: 1 } }
+                            multi: { $$unsetOrMatches: false }
+                            upsert: { $$unsetOrMatches: false }

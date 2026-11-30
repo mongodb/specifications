@@ -26,6 +26,13 @@
       }
     }
   ],
+  "initialData": [
+    {
+      "collectionName": "test",
+      "databaseName": "operation-create-indexes",
+      "documents": []
+    }
+  ],
   "tests": [
     {
       "description": "create indexes",
@@ -48,7 +55,7 @@
             {
               "name": "createIndexes operation-create-indexes.test",
               "attributes": {
-                "db.system": "mongodb",
+                "db.system.name": "mongodb",
                 "db.namespace": "operation-create-indexes",
                 "db.collection.name": "test",
                 "db.operation.name": "createIndexes",
@@ -58,7 +65,7 @@
                 {
                   "name": "createIndexes",
                   "attributes": {
-                    "db.system": "mongodb",
+                    "db.system.name": "mongodb",
                     "db.namespace": "operation-create-indexes",
                     "db.collection.name": "test",
                     "db.command.name": "createIndexes",

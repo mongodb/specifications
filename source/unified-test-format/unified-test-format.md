@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Minimum Server Version: N/A
-- Current Schema Version: 1.27.0
+- Current Schema Version: 1.30.0
 
 ______________________________________________________________________
 
@@ -326,9 +326,8 @@ The structure of this object is as follows:
     matching a "sharded" topology, test runners MUST accept any type of sharded cluster (i.e. "sharded" implies
     "sharded-replicaset", but not vice versa).
 
-    The "sharded-replicaset" topology type is deprecated. MongoDB 3.6+ requires that all shard servers be replica sets.
-    Therefore, tests SHOULD use "sharded" instead of "sharded-replicaset" when targeting 3.6+ server versions in order
-    to avoid unnecessary overhead.
+    The "sharded-replicaset" topology type is deprecated. All shard servers are required to be replica sets. Therefore,
+    tests SHOULD use "sharded" instead of "sharded-replicaset" to avoid unnecessary overhead.
 
     Note: load balancers were introduced in MongoDB 5.0. Therefore, any sharded cluster behind a load balancer implicitly
     uses replica sets for its shards.
@@ -347,6 +346,13 @@ The structure of this object is as follows:
 
     Note: serverless testing is no longer required, and drivers that no longer support serverless testing MAY omit
     implementation of this requirement and instantly skip all tests that use `serverless: require`.
+
+- `dsc`: Optional string. Whether or not the test should be run against a disaggregated storage cluster (DSC). Valid
+    values are "require", "forbid", and "allow". If "require", the test MUST only be run against DSC. If "forbid", the
+    test MUST NOT be run against DSC. If omitted or "allow", this option has no effect.
+
+    The test runner MUST be informed whether or not disaggregated storage is being used in order to determine if this
+    requirement is met (e.g. through an environment variable or configuration option).
 
 - `serverParameters`: Optional object of server parameters to check against. To check server parameters, drivers send a
     `{ getParameter: 1, <parameter>: 1 }` command to the server using an internal MongoClient. Drivers MAY also choose
@@ -794,6 +800,10 @@ The structure of this object is as follows:
 
         - If `true`, additional unexpected spans are allowed.
         - If `false` or omitted, the test runner MUST fail if any unexpected spans are detected.
+
+        This applies at every level of the span tree, not only to the top-level `spans` array. A span nested under an
+        expected span, but absent from that span's `nested` array, is an unexpected span. A test can therefore assert that
+        a command span is *not* nested under a given operation span by omitting it from that operation's `nested` array.
 
     - `spans`: Required array of span objects. Each span describes an expected tracing event.
 
@@ -1999,6 +2009,11 @@ The following arguments are supported:
     lead to unpredictable behavior if different servers were selected for configuring the fail point and executing
     subsequent operations.
 
+    When configuring a fail point, a test MUST NOT use a client entity that specifies timeout options such as
+    `socketTimeoutMS` in `uriOptions`. Since the test runner disables the fail point using the same client after the
+    test, short timeouts can cause the cleanup to fail intermittently. Tests that need a client with timeout options
+    MUST configure the fail point using a separate client entity without them.
+
 When executing this operation, the test runner MUST keep a record of the fail point so that it can be disabled after the
 test. The test runner MUST also ensure that the `configureFailPoint` command is excluded from the list of observed
 command monitoring events for this client (if applicable).
@@ -2932,6 +2947,19 @@ test runner MUST assert that the actual value is less than or equal to the speci
 the rules specified in [Flexible Numeric Comparisons](#flexible-numeric-comparisons) for this operator. For example, an
 expected value of `1` would match an actual value of `1.0` and `0.0` but would not match `1.1`.
 
+##### $$gte
+
+Syntax:
+
+```yaml
+{ $$gte: 1 }
+```
+
+This operator can be used anywhere a matched value is expected (including [expectResult](#operation_expectResult)). The
+test runner MUST assert that the actual value is greater than or equal to the specified value. Test runners MUST also
+apply the rules specified in [Flexible Numeric Comparisons](#flexible-numeric-comparisons) for this operator. For
+example, an expected value of `1` would match an actual value of `1.0` and `1.1` but would not match `0.0`.
+
 ##### $$matchAsDocument
 
 Syntax:
@@ -3171,10 +3199,10 @@ This section describes some procedures that may be referenced from earlier secti
 
 ##### Terminating Open Transactions
 
-Open transactions can cause tests to block indiscriminately. When connected to MongoDB 3.6 or later, test runners SHOULD
-terminate all open transactions at the start of a test suite and after each failed test by killing all sessions in the
-cluster. Using the internal MongoClient(s), execute the `killAllSessions` command on either the primary or, if connected
-to a sharded cluster, each mongos server.
+Open transactions can cause tests to block indiscriminately. Test runners SHOULD terminate all open transactions at the
+start of a test suite and after each failed test by killing all sessions in the cluster. Using the internal
+MongoClient(s), execute the `killAllSessions` command on either the primary or, if connected to a sharded cluster, each
+mongos server.
 
 For example:
 
@@ -3188,7 +3216,6 @@ The test runner MAY ignore the following command failures:
 
 - Interrupted(11601) to work around [SERVER-38335](https://jira.mongodb.org/browse/SERVER-38335).
 - Unauthorized(13) to work around [SERVER-54216](https://jira.mongodb.org/browse/SERVER-54216).
-- CommandNotFound(59) if the command is executed on a pre-3.6 server
 
 Note that Atlas, by design, does not allow database users to kill sessions belonging to other users. This makes it
 impossible to guarantee that an existing transaction will not block test execution. To work around this, test runners
@@ -3307,11 +3334,6 @@ The `failCommand` fail point allows the client to force the server to return an 
 `data.failCommands` field. Additionally, this fail point is documented in server wiki:
 [The failCommand Fail Point](https://github.com/mongodb/mongo/wiki/The-%22failCommand%22-fail-point).
 
-The `failCommand` fail point was introduced in mongod 4.0.0
-([SERVER-34551](https://jira.mongodb.org/browse/SERVER-34551)) and mongos 4.1.5
-([SERVER-35518](https://jira.mongodb.org/browse/SERVER-35518)); however, the fail point was not usable for testing on
-mongos until version 4.1.7 ([SERVER-34943](https://jira.mongodb.org/browse/SERVER-34943)).
-
 The `failCommand` fail point may be configured like so:
 
 ```javascript
@@ -3381,7 +3403,7 @@ Each shard in the cluster is represented by a document in this collection. If th
 the `host` field will contain a single host. If the shard is backed by a replica set, the `host` field contain the name
 of the replica followed by a forward slash and a comma-delimited list of hosts.
 
-Note: MongoDB 3.6+ requires that all shard servers be replica sets.
+Note: All shard servers are replica sets.
 
 ## Design Rationale
 
@@ -3425,13 +3447,6 @@ historical reference, in addition to any shorter description that may be added t
 
 ## Future Work
 
-### Assert expected log messages
-
-When drivers support standardized logging, the test format may need to support assertions for messages expected to be
-logged while executing operations. Since log messages are strings, this may require an operator to match regex patterns
-within strings. Additionally, the test runner may need to support ignoring extra log output, similar to
-`ignoreExtraEvents`.
-
 ### Target failPoint by read preference
 
 The [failPoint](#failpoint) operation currently uses a "primary" read preference. To date, no spec has needed behavior
@@ -3466,6 +3481,26 @@ operations and arguments. This is a concession until such time that better proce
 other specs *and* collating spec changes developed in parallel or during the same release cycle.
 
 ## Changelog
+
+- 2026-11-03: **Schema version 1.30.**
+
+    Introduce `dsc` [runOnRequirement](#runonrequirement).
+
+- 2026-10-29: Require that fail points not be configured through clients with timeout options.
+
+- 2026-08-26: **Schema version 1.29.**
+
+    Introduced the `$$gte` operator, the lower-bound counterpart to `$$lte`. Also clarified that `ignoreExtraSpans`
+    applies at every level of the span tree, so that a test can assert a span is not nested under a given parent by
+    omitting it from that parent's `nested` array. Both changes require runner support, so they share this version.
+
+- 2026-06-17: Remove pre-4.2 version references.
+
+- 2026-03-17: **Schema version 1.28.**
+
+    Add `accessToken` to `kmsProviders` (Azure and GCP). Replace unnecessary `anyOf` with `oneOf` for `csfle`.
+
+- 2026-01-08: Remove Future Work entry for log message assertions (implemented in schema version 1.13).
 
 - 2025-10-22: Added `getSnapshotTime` operation on sessions.
 

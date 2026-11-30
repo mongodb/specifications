@@ -26,6 +26,13 @@
       }
     }
   ],
+  "initialData": [
+    {
+      "collectionName": "test",
+      "databaseName": "operation-find-one-and-update",
+      "documents": []
+    }
+  ],
   "tests": [
     {
       "description": "findOneAndUpdate",
@@ -61,7 +68,7 @@
             {
               "name": "findAndModify operation-find-one-and-update.test",
               "attributes": {
-                "db.system": "mongodb",
+                "db.system.name": "mongodb",
                 "db.namespace": "operation-find-one-and-update",
                 "db.collection.name": "test",
                 "db.operation.name": "findAndModify",
@@ -71,7 +78,7 @@
                 {
                   "name": "findAndModify",
                   "attributes": {
-                    "db.system": "mongodb",
+                    "db.system.name": "mongodb",
                     "db.namespace": "operation-find-one-and-update",
                     "db.collection.name": "test",
                     "db.command.name": "findAndModify",
