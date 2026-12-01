@@ -4,7 +4,7 @@ import json, os
 out = os.path.dirname(os.path.abspath(__file__))
 URI = "mongodb+srv://prod.example.com/"
 
-# (file, target, comment) -- all must be rejected.
+# (name, target, comment[, uri]) -- all must be rejected. The file is srv-hostname-<name>.yml. The URI defaults to URI.
 bad = [
  ("slash-before-domain", "evil.attacker.com/example.com",
   "Should fail because the returned host name is not a valid host name; '/' is not allowed in a label. The final labels are 'com/example' and 'com', so it does not share the SRV domain either."),
@@ -84,7 +84,8 @@ bad = [
  ("ideographic-full-stop-empty-label", "a。。example.com",
   "Should fail because U+3002 (ideographic full stop) maps to '.' when converted to an A-label, which leaves an empty label. Drivers that reject the character during conversion, or that do not convert it, also satisfy this test."),
 ]
-# (file, target, comment) -- must be accepted; guards against over-strict validation.
+# (name, target, comment[, uri]) -- must be accepted; guards against over-strict validation. The expected seed is the
+# target, or its entry in `normalized` below.
 good = [
  ("valid-sibling", "x.example.com", "Should succeed: a single extra label under the SRV domain."),
  ("valid-deep", "a.b.example.com", "Should succeed: several extra labels under the SRV domain."),
