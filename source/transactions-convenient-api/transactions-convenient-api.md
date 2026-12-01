@@ -84,11 +84,10 @@ This method is responsible for starting a transaction, invoking a callback, and 
 is expected to execute one or more operations with the transaction; however, that is not enforced. The callback is
 allowed to execute other operations not associated with the transaction.
 
-Since `withTransaction` includes logic to retry transactions and commits, drivers MUST apply timeouts per
-[Client Side Operations Timeout: Convenient Transactions API](../client-side-operations-timeout/client-side-operations-timeout.md#convenient-transactions-api).
-If `timeoutMS` is unset for a `withTransaction` call, drivers MUST enforce a 120-second timeout to limit retry behavior
-and safeguard applications from long-running (or infinite) retry loops. Drivers SHOULD use a monotonic clock to
-determine elapsed time.
+Since `withTransaction` includes logic to retry transactions and commits, drivers MUST enforce a 120-second timeout to
+limit retry behavior and safeguard applications from long-running (or infinite) retry loops. Drivers that provide a
+per-operation timeout option MAY time out the operation earlier, when that timeout expires. Drivers SHOULD use a
+monotonic clock to determine elapsed time.
 
 If an UnknownTransactionCommitResult error is encountered for a commit, the driver MUST retry the commit if and only if
 the error is not MaxTimeMSExpired and the retry timeout has not been exceeded. Otherwise, the driver MUST NOT retry the
@@ -116,10 +115,10 @@ This method should perform the following sequence of actions:
 
 1. Define the following:
 
-    1. Record the current monotonic time, which will be used to enforce the 120-second / CSOT timeout before later retry
+    1. Record the current monotonic time, which will be used to enforce the 120-second timeout before later retry
         attempts.
     2. Set `transactionAttempt` to `0`.
-    3. Set `TIMEOUT_MS` to be `timeoutMS` if given, otherwise 120-seconds.
+    3. Set `TIMEOUT_MS` to be 120-seconds.
 
 2. If `transactionAttempt` > 0:
 
@@ -192,11 +191,9 @@ This method should perform the following sequence of actions:
 
 ###### Timeout Error propagation
 
-When the previously encountered error needs to be propagated because there is no more time for another attempt, and it
-is not already a [timeout error](../client-side-operations-timeout/client-side-operations-timeout.md#errors), then:
+When the previously encountered error needs to be propagated because there is no more time for another attempt, then:
 
-- A timeout error MUST be propagated instead. It MUST expose the previously encountered error as specified in the
-    ["Errors" section of the CSOT specification](../client-side-operations-timeout/client-side-operations-timeout.md#errors).
+- A timeout error MUST be propagated instead. It MUST expose the previously encountered error (e.g. as its cause).
     - If exposing the previously encountered error from a timeout error is impossible in a driver, then the driver is
         exempt from the requirement and MUST propagate the previously encountered error as is.
 - The timeout error MUST copy all error labels from the previously encountered error.
@@ -211,8 +208,7 @@ var BACKOFF_MAX = 500  // 500ms max backoff
 withTransaction(callback, options) {
     // Note: drivers SHOULD use a monotonic clock to determine elapsed time
     var startTime = Date.now(); // milliseconds since Unix epoch
-    // See the CSOT specification for information on calculating timeoutMS for a convenient transaction API call.
-    var timeout = getCSOTTimeoutIfSet() ?? 120_000;
+    var timeout = 120_000;
     var transactionAttempt = 0;
     var lastError = null;
 
@@ -291,7 +287,7 @@ withTransaction(callback, options) {
 }
 
 function makeTimeoutError(error) {
-    return getCSOTTimeoutIfSet() != null ? createCSOTMongoTimeoutException(error) : createLegacyMongoTimeoutException(error);
+    return createMongoTimeoutException(error);
 }
 ```
 
@@ -445,6 +441,8 @@ provides an implementation of a technique already described in the MongoDB docum
 ([DRIVERS-488](https://jira.mongodb.org/browse/DRIVERS-488)).
 
 ## Changelog
+
+- 2026-11-26: Remove the Client Side Operations Timeout specification. The 120-second timeout is always enforced.
 
 - 2026-07-08: Update exponential backoff formula to use the attempt number as the exponent instead of one less than the
     attempt number.

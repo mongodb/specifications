@@ -100,13 +100,6 @@ pairs, separated by underscores. For example, the key `{ name: 1, dob: -1 }` MUS
 Note there is one exception to this rule on the `_id` field. The server uses an index name with no direction, `_id_`,
 which cannot be overridden.
 
-#### Timeouts
-
-Drivers MUST enforce timeouts for all operations per the
-[Client Side Operations Timeout](../client-side-operations-timeout/client-side-operations-timeout.md) specification. All
-operations that return cursors MUST support the timeout options documented in the
-[Cursors](../client-side-operations-timeout/client-side-operations-timeout.md#cursors) section of that specification.
-
 ### Standard API
 
 ```typescript
@@ -1186,6 +1179,8 @@ internally by the server on those versions, and its value could have adverse eff
 from mistakenly specifying this option, drivers manually verify it is only sent to 4.4+ servers.
 
 #### Changelog
+
+- 2026-11-26: Remove the Client Side Operations Timeout specification and references to it.
 
 - 2026-06-17: Remove pre-4.2 version references.
 

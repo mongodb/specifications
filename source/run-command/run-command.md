@@ -62,14 +62,6 @@ interface RunCommandOptions {
    * @see ../sessions/driver-sessions.md#clientsession
    */
   session?: ClientSession;
-
-  /**
-   * An optional timeout option to govern the amount of time that a single operation can execute before control is returned to the user.
-   * This timeout applies to all of the work done to execute the operation, including but not limited to server selection, connection checkout, and server-side execution.
-   *
-   * @ see https://github.com/mongodb/specifications/blob/master/source/client-side-operations-timeout/client-side-operations-timeout.md
-   */
-  timeoutMS?: number;
 }
 ```
 
@@ -171,17 +163,6 @@ The command sent MUST attach stable API fields as configured on the MongoClient.
 - See Stable API's section on
     [Generic Command Helper Behaviour](../versioned-api/versioned-api.md#generic-command-helper)
 
-##### Client Side Operations Timeout
-
-RunCommand MUST provide an optional `timeoutMS` option to support client side operations timeout. Drivers MUST NOT
-attempt to check the command document for the presence of a `maxTimeMS` field. Drivers MUST document the behavior of
-RunCommand if a `maxTimeMS` field is already set on the command (such as overwriting the command field).
-
-- See Client Side Operations Timeout's section on
-    [runCommand](../client-side-operations-timeout/client-side-operations-timeout.md#runcommand)
-- See Client Side Operations Timeout's section on
-    [runCommand behavior](../client-side-operations-timeout/client-side-operations-timeout.md#runcommand-behavior)
-
 ### `runCursorCommand`
 
 Drivers MAY expose a runCursorCommand API with the following syntax.
@@ -196,21 +177,10 @@ interface Database {
 
 interface RunCursorCommandOptions extends RunCommandOptions {
   /**
-   * This option is an enum with possible values CURSOR_LIFETIME and ITERATION.
-   * For operations that create cursors, timeoutMS can either cap the lifetime of the cursor or be applied separately to the original operation and all subsequent calls.
-   * To support both of these use cases, these operations MUST support a timeoutMode option.
-   *
-   * @defaultValue CURSOR_LIFETIME
-   *
-   * @see https://github.com/mongodb/specifications/blob/master/source/client-side-operations-timeout/client-side-operations-timeout.md
-   */
-  timeoutMode?: ITERATION | CURSOR_LIFETIME;
-
-  /**
    * See the `cursorType` enum defined in the crud specification.
    * @see https://github.com/mongodb/specifications/blob/master/source/crud/crud.md#read
    *
-   * Identifies the type of cursor this is for client side operations timeout to properly apply timeoutMode settings.
+   * Identifies the type of cursor this is.
    *
    * A tailable cursor can receive empty `nextBatch` arrays in `getMore` responses.
    * However, subsequent `getMore` operations may return documents if new data has become available.
@@ -316,23 +286,9 @@ ClientSession associated with the cursor MUST be ended and the ServerSession ret
 - See Find, getMore and killCursors commands' section on
     [killCursors](../find_getmore_killcursors_commands/find_getmore_killcursors_commands.md#killcursors)
 
-##### Client Side Operations Timeout
-
-RunCursorCommand MUST provide an optional `timeoutMS` option to support client side operations timeout. Drivers MUST NOT
-attempt to check the command document for the presence of a `maxTimeMS` field. Drivers MUST document the behavior of
-RunCursorCommand if a `maxTimeMS` field is already set on the command. Drivers SHOULD raise an error if both `timeoutMS`
-and the `getMore`-specific `maxTimeMS` option are specified (see:
-[Executing getMore Commands](#executing-getmore-commands)). Drivers MUST document that attempting to set both options
-can have undefined behavior and is not supported.
-
-When `timeoutMS` and `timeoutMode` are provided the driver MUST support timeout functionality as described in the CSOT
-specification.
-
-- See Client Side Operations Timeout's section on
-    [Cursors](../client-side-operations-timeout/client-side-operations-timeout.md#cursors)
-
 ## Changelog
 
+- 2026-11-26: Remove the Client Side Operations Timeout specification and references to it.
 - 2024-09-02: Migrated from reStructuredText to Markdown.
 - 2023-05-10: Add runCursorCommand API specification.
 - 2023-05-08: `$readPreference` is not sent to standalone servers

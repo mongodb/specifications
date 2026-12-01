@@ -155,9 +155,6 @@ connection pool. (See [Q & A](#q-and-a) below and SDAM's
 [Why mark a server Unknown after an auth error](../server-discovery-and-monitoring/server-discovery-and-monitoring.md#why-mark-a-server-unknown-after-an-auth-error)
 for rationale.)
 
-All blocking operations executed as part of the authentication handshake MUST apply timeouts per the
-[Client Side Operations Timeout](../client-side-operations-timeout/client-side-operations-timeout.md) specification.
-
 #### Mechanism Negotiation via Handshake
 
 If an application provides a username but does not provide an authentication mechanism, drivers MUST negotiate a
@@ -1371,8 +1368,8 @@ use asynchronous functions.
 
 Drivers MUST provide a way for the callback to be either automatically canceled, or to cancel itself. This can be as a
 timeout argument to the callback, a cancellation context passed to the callback, or some other language-appropriate
-mechanism. The timeout value MUST be `min(remaining connectTimeoutMS, remaining timeoutMS)` as described in the Server
-Selection section of the CSOT spec. If CSOT is not applied, then the driver MUST use 1 minute as the timeout.
+mechanism. The driver MUST use 1 minute as the timeout. Drivers that provide a per-operation timeout option MAY time out
+earlier, when that timeout expires.
 
 The driver MUST pass the following information to the callback:
 
@@ -1480,7 +1477,7 @@ When a human callback is provided, drivers MUST use the following behaviors when
     - If there is no cached `IdpInfo`, drivers MUST start a [Two-Step](#two-step) conversation before calling the human
         callback. See the Conversation and [Credential Caching](#credential-caching) sections for more details.
 - The timeout duration MUST be 5 minutes. This is to account for the human interaction required to complete the
-    callback. In this case, the callback is not subject to CSOT.
+    callback.
 
 #### Conversation
 
@@ -2036,6 +2033,8 @@ practice to avoid this. (See
 [IAM Roles for Tasks](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-iam-roles.html))
 
 ## Changelog
+
+- 2026-11-26: Remove the Client Side Operations Timeout specification and references to it.
 
 - 2026-10-30: Forbid NUL characters in PLAIN authentication username/password.
 

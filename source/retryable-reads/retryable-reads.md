@@ -235,12 +235,7 @@ The above requirement can be fulfilled in one of two ways:
 
 ###### 3c. If a retry attempt fails
 
-If a retry attempt also fails and
-[Client Side Operations Timeout](../client-side-operations-timeout/client-side-operations-timeout.md) (CSOT) is enabled
-and the timeout has not yet expired, then the Driver MUST jump back to step 2b above in order to allow multiple retry
-attempts.
-
-Otherwise, drivers MUST update their topology according to the SDAM spec (see
+If a retry attempt also fails, drivers MUST update their topology according to the SDAM spec (see
 [SDAM: Error Handling](../server-discovery-and-monitoring/server-discovery-and-monitoring.md#error-handling)). If an
 error would not allow the caller to infer that an attempt was made (e.g. connection pool exception originating from the
 driver), the previous error should be raised. If a retry failed due to another retryable error or some other error
@@ -315,12 +310,8 @@ function executeRetryableRead(command, session) {
       if (previousError == null) {
         previousError = poolClearedError;
       }
-      /* CSOT is enabled and the operation has timed out. */
-      if (timeoutMS != null && isExpired(timeoutMS) {
-        throw previousError;
-      }
-      /* CSOT is not enabled, and we have already tried once */
-      if (timeoutMS == null && retrying) {
+      /* We have already tried once */
+      if (retrying) {
         throw previousError;
       }
       continue;
@@ -364,15 +355,10 @@ function executeRetryableRead(command, session) {
       throw error;
     }
 
-    if (timeoutMS == null) {
-      /* If CSOT is not enabled, allow any retryable error from the second
-       * attempt to propagate to our caller, as it will be just as relevant
-       * (if not more relevant) than the original error. */
-      if (retrying) {
-        throw previousError;
-      }
-    } else if (isExpired(timeoutMS)) {
-      /* CSOT is enabled and the operation has timed out. */
+    /* Allow any retryable error from the second attempt to propagate to our
+     * caller, as it will be just as relevant (if not more relevant) than the
+     * original error. */
+    if (retrying) {
       throw previousError;
     }
   }
@@ -507,11 +493,6 @@ attempts are fruitless and would waste time. See
 [How To Write Resilient MongoDB Applications](https://emptysqua.re/blog/how-to-write-resilient-mongodb-applications/)
 for additional discussion on this strategy.
 
-However when [Client Side Operations Timeout](../client-side-operations-timeout/client-side-operations-timeout.md) is
-enabled, the driver will retry multiple times until the operation succeeds, a non-retryable error is encountered, or the
-timeout expires. Retrying multiple times provides greater resilience to cascading failures such as rolling server
-restarts during planned maintenance events.
-
 ### Can drivers resend the same wire protocol message on retry attempts?
 
 No.
@@ -543,6 +524,8 @@ reads because the resilience benefit of retryable reads outweighs the minor risk
 any customers experiencing degraded performance can simply disable `retryableReads`.
 
 ## Changelog
+
+- 2026-11-26: Remove the Client Side Operations Timeout specification. Drivers make a single retry attempt again.
 
 - 2026-06-17: Remove pre-4.2 version references.
 

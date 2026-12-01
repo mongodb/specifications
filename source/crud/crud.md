@@ -110,16 +110,6 @@ of a separate database name.
 An operation on a database or collection whose name contains a NUL byte (`U+0000`) MUST result in an error, client-side
 or server-side. A driver MUST NOT silently truncate the name.
 
-#### Timeouts
-
-Drivers MUST enforce timeouts for all operations per the
-[Client Side Operations Timeout](../client-side-operations-timeout/client-side-operations-timeout.md) specification. All
-operations that return cursors MUST support the timeout options documented in the
-[Cursors](../client-side-operations-timeout/client-side-operations-timeout.md#cursors) section of that specification.
-All explain helpers MUST support the timeout options documented in the
-[Explain Helpers](../client-side-operations-timeout/client-side-operations-timeout.md#explain) section of that
-specification.
-
 ### API
 
 #### Read
@@ -271,8 +261,6 @@ class AggregateOptions {
    *
    * This option is sent only if the caller explicitly provides a value. The default is to not send a value.
    *
-   * NOTE: This option is deprecated in favor of timeoutMS.
-   *
    * @see https://www.mongodb.com/docs/manual/reference/command/aggregate/
    */
   maxTimeMS: Optional<Int64>;
@@ -374,8 +362,6 @@ class CountOptions {
    * The maximum amount of time to allow the operation to run.
    *
    * This option is sent only if the caller explicitly provides a value. The default is to not send a value.
-   *
-   * NOTE: This option is deprecated in favor of timeoutMS.
    */
   maxTimeMS: Optional<Int64>;
 
@@ -419,8 +405,6 @@ class EstimatedDocumentCountOptions {
    * The maximum amount of time to allow the operation to run.
    *
    * This option is sent only if the caller explicitly provides a value. The default is to not send a value.
-   *
-   * NOTE: This option is deprecated in favor of timeoutMS.
    */
   maxTimeMS: Optional<Int64>;
 
@@ -469,8 +453,6 @@ class DistinctOptions {
    * The maximum amount of time to allow the query to run.
    *
    * This option is sent only if the caller explicitly provides a value. The default is to not send a value.
-   *
-   * NOTE: This option is deprecated in favor of timeoutMS.
    *
    * @see https://www.mongodb.com/docs/manual/reference/command/distinct/
    */
@@ -670,8 +652,6 @@ class FindOptions {
    * The maximum amount of time to allow the query to run.
    *
    * This option is sent only if the caller explicitly provides a value. The default is to not send a value.
-   *
-   * NOTE: This option is deprecated in favor of timeoutMS.
    *
    * @see https://www.mongodb.com/docs/manual/reference/command/find/
    */
@@ -2043,8 +2023,6 @@ class FindOneAndDeleteOptions {
    *
    * This option is sent only if the caller explicitly provides a value. The default is to not send a value.
    *
-   * NOTE: This option is deprecated in favor of timeoutMS.
-   *
    * @see https://www.mongodb.com/docs/manual/reference/command/findAndModify/
    */
   maxTimeMS: Optional<Int64>;
@@ -2143,8 +2121,6 @@ class FindOneAndReplaceOptions {
    * The maximum amount of time to allow the query to run.
    *
    * This option is sent only if the caller explicitly provides a value. The default is to not send a value.
-   *
-   * NOTE: This option is deprecated in favor of timeoutMS.
    *
    * @see https://www.mongodb.com/docs/manual/reference/command/findAndModify/
    */
@@ -2272,8 +2248,6 @@ class FindOneAndUpdateOptions {
 
   /**
    * The maximum amount of time to allow the query to run.
-   *
-   * NOTE: This option is deprecated in favor of timeoutMS.
    *
    * @see https://www.mongodb.com/docs/manual/reference/command/findAndModify/
    */
@@ -2426,15 +2400,13 @@ interface ExplainOptions {
    * The maximum amount of time to allow the explain to run.
    *
    * This option is sent only if the caller explicitly provides a value. The default is to not send a value.
-   *
-   * NOTE: This option is deprecated in favor of timeoutMS.
    */
   maxTimeMS: Optional<Int64>;
 }
 ```
 
-Drivers MUST ensure that its helper permits users to specify a timeout (maxTimeMS or timeoutMS) for the explain command
-specifically. An example, using Node, might look like:
+Drivers MUST ensure that its helper permits users to specify a timeout (maxTimeMS) for the explain command specifically.
+An example, using Node, might look like:
 
 ```typescript
 collection.find({ name: 'john doe' }).explain({ maxTimeMS: 1000 });
@@ -2443,14 +2415,6 @@ collection.find({ name: 'john doe' }).explain({ maxTimeMS: 1000 });
 {
   explain: { find: <collection>, query: { name: 'john doe' } },
   maxTimeMS: 1000
-}
-
-collection.find({ name: 'john doe' }).explain({ timeoutMS: 1000 });
-
-// sends:
-{
-  explain: { find: <collection>, query: { name: 'john doe' } },
-  maxTimeMS: <1000 - min rtt>
 }
 ```
 
@@ -2628,6 +2592,8 @@ the Stable API, it was decided that this change was acceptable to make in minor 
 aforementioned allowance in the SemVer spec.
 
 ## Changelog
+
+- 2026-11-26: Remove the Client Side Operations Timeout specification and references to it.
 
 - 2026-08-17: Require an error for a period in a database name and for a NUL byte in database and collection names.
 
