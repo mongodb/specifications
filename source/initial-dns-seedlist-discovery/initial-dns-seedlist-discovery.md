@@ -436,7 +436,7 @@ Non-ASCII names are not a concern because the requirement applies after conversi
 
 The requirement is not applied to the `srvAllowedHostsSuffix` value itself. That value is set by the application, not
 returned by DNS, so an attacker who controls the DNS responder cannot change it. Additionally, the
-[srvAllowedHostsSuffix](#srvAllowedHostsSuffix) section requires that drivers do not validate the hostname suffix value.
+[srvAllowedHostsSuffix](#srvallowedhostssuffix) section requires that drivers do not validate the hostname suffix value.
 Not applying the hostname label requirement does allow invalid hostname suffixes to be set (e.g.
 `srvAllowedHostsSuffix=ex%21ample.com`), but any invalid SRV hostname is still filtered out by the hostname label
 requirement, resulting in no hosts to connect to.
