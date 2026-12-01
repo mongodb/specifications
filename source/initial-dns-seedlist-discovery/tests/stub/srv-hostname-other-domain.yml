@@ -5,4 +5,4 @@ srvRecords:
 seeds: []
 hosts: []
 error: true
-comment: "Should fail because the returned host name does not share the SRV domain. The plain, unbracketed form of the record in brackets-in-label-ticket."
+comment: "Should fail because the returned host name does not share the SRV domain."

@@ -5,4 +5,4 @@ srvRecords:
 seeds: []
 hosts: []
 error: true
-comment: "Should fail because ',' is not allowed in a label, even though the host name ends with the allowed suffix. The same record as comma-in-label-ticket must not bypass srvAllowedHostsSuffix."
+comment: "Should fail because ',' is not allowed in a label, even though the host name ends with the allowed suffix."
