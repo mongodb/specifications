@@ -254,8 +254,6 @@ class WriteConcern {
   /**
    * Corresponds to the "wtimeout" field in the WriteConcern document sent to
    * the server.
-   *
-   * NOTE: This option is deprecated in favor of timeoutMS.
    */
   wtimeoutMS: Optional<Int64>
 }
@@ -266,11 +264,6 @@ class WriteConcern {
 FSync SHOULD be considered deprecated. Those drivers supporting the deprecated `fsync` option SHOULD treat `fsync`
 identically to `journal` in terms of consistency with `w` and whether a `WriteConcern` that specifies `fsync` is
 acknowledged or unacknowledged.
-
-#### wtimeoutMS
-
-`wtimeoutMS` MUST be considered deprecated in favor of
-[timeoutMS](../client-side-operations-timeout/client-side-operations-timeout.md#timeoutms).
 
 #### Server's Default WriteConcern
 
@@ -520,6 +513,9 @@ don't send one and if a user does specify a `ReadConcern`, we do send one. If th
 instance, we send it.
 
 ## Changelog
+
+- 2026-11-26: Remove the Client Side Operations Timeout specification and references to it. `wtimeoutMS` is no longer
+    deprecated.
 
 - 2026-10-27: Require drivers to report `writeConcernError`s.
 

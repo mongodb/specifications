@@ -111,8 +111,6 @@ class TransactionOptions {
     /**
      * The maximum amount of time to allow a single commitTransaction
      * command to run.
-     *
-     * NOTE: This option is deprecated in favor of timeoutMS.
      */
     Optional<Int64> maxCommitTimeMS;
 }
@@ -243,9 +241,6 @@ with client.start_session() as s:
 ```
 
 #### maxCommitTimeMS
-
-NOTE: This option is deprecated in favor of
-[timeoutMS](../client-side-operations-timeout/client-side-operations-timeout.md#timeoutms).
 
 The maximum amount of time to allow a single commitTransaction command to run.
 
@@ -1124,6 +1119,9 @@ that is not a retryable overload error, we no longer have the guarantee that the
 must apply a majority write concern to prevent the transaction from being applied twice.
 
 ## **Changelog**
+
+- 2026-11-26: Remove the Client Side Operations Timeout specification and references to it. `maxCommitTimeMS` is no
+    longer deprecated.
 
 - 2026-06-17: Remove pre-4.2 version references.
 

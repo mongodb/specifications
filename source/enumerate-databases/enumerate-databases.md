@@ -96,9 +96,6 @@ backwards compatibility when adding new methods.
 
 All methods SHOULD be implemented on the MongoClient object.
 
-All methods MUST apply timeouts per the
-[Client Side Operations Timeout](../client-side-operations-timeout/client-side-operations-timeout.md) specification.
-
 #### Enumerating Full Database Information
 
 The [listDatabases](https://www.mongodb.com/docs/manual/reference/command/listDatabases/) database command returns an
@@ -233,6 +230,8 @@ language). Furthermore, the `totalSize` value can be calculated client-side by s
 array of database information documents.
 
 ## Changelog
+
+- 2026-11-26: Remove the Client Side Operations Timeout specification and references to it.
 
 - 2024-07-26: Migrated from reStructuredText to Markdown. Removed note that applied to pre-3.6 servers.
 

@@ -1,0 +1,39 @@
+# NOTE: DEPRECATED. The tests in this file cover the `timeoutMS` URI option.
+# This is deprecated as part of the CSOT removal
+# (../../client-side-operations-timeout) and will be removed once all drivers
+# complete the CSOT removal.
+tests:
+    -
+        description: "timeoutMS=100"
+        uri: "mongodb://example.com/?timeoutMS=100"
+        valid: true
+        warning: false
+        hosts: ~
+        auth: ~
+        options:
+            timeoutMS: 100
+    -
+        description: "timeoutMS=0"
+        uri: "mongodb://example.com/?timeoutMS=0"
+        valid: true
+        warning: false
+        hosts: ~
+        auth: ~
+        options:
+            timeoutMS: 0
+    -
+        description: "Non-numeric timeoutMS causes a warning"
+        uri: "mongodb://example.com/?timeoutMS=invalid"
+        valid: true
+        warning: true
+        hosts: ~
+        auth: ~
+        options: ~
+    -
+        description: "Too low timeoutMS causes a warning"
+        uri: "mongodb://example.com/?timeoutMS=-2"
+        valid: true
+        warning: true
+        hosts: ~
+        auth: ~
+        options: ~

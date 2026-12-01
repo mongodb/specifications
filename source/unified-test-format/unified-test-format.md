@@ -567,6 +567,10 @@ The structure of this object is as follows:
         populated. If the parameter is omitted or if `minPoolSize` URI option is set to 0, no waiting is required for a
         specific pool state prior to test execution.
 
+        **NOTE:** This option is deprecated. It was introduced only for the
+        [Client Side Operations Timeout](../client-side-operations-timeout/client-side-operations-timeout.md) tests and
+        will be removed once all drivers complete the CSOT removal.
+
 <span id="entity_clientEncryption"></span>
 
 - `clientEncryption`: Optional object. Defines a ClientEncryption object.
@@ -669,7 +673,8 @@ The structure of this object is as follows:
         - [Causal Consistency](../causal-consistency/causal-consistency.md#sessionoptions-changes)
         - [Snapshot Reads](../sessions/snapshot-sessions.md#sessionoptions-changes)
         - [Transactions](../transactions/transactions.md#sessionoptions-changes)
-        - [Client Side Operations Timeout](../client-side-operations-timeout/client-side-operations-timeout.md#sessions)
+        - [Client Side Operations Timeout](../client-side-operations-timeout/client-side-operations-timeout.md) (**NOTE:**
+            deprecated. The `defaultTimeoutMS` session option will be removed once all drivers complete the CSOT removal.)
 
         When specifying TransactionOptions for `defaultTransactionOptions`, the transaction options MUST remain nested under
         `defaultTransactionOptions` and MUST NOT be flattened into `sessionOptions`.
@@ -906,6 +911,9 @@ The structure of this object is as follows:
 
 - `isTimeoutError`: Optional boolean. If true, the test runner MUST assert that the error represents a timeout due to
     use of the `timeoutMS` option. If false, the test runner MUST assert that the error does not represent a timeout.
+
+    **NOTE:** This field is deprecated. It was introduced only for the Client Side Operations Timeout specification and
+    will be removed once all drivers complete the CSOT removal.
 
 - `errorContains`: Optional string. A substring of the expected error message (e.g. "errmsg" field in a server error
     document). The test runner MUST assert that the error message contains this string using a case-insensitive match.
@@ -1324,9 +1332,15 @@ Map of parameters used to construct a collection or database object.
 The structure of this object is as follows:
 
 - `readConcern`: Optional object. See [commonOptions_readConcern](#commonOptions_readConcern).
+
 - `readPreference`: Optional object. See [commonOptions_readPreference](#commonOptions_readPreference).
+
 - `timeoutMS`: Optional integer. See
-    [Client Side Operations Timeout](../client-side-operations-timeout/client-side-operations-timeout.md#timeoutms).
+    [Client Side Operations Timeout](../client-side-operations-timeout/client-side-operations-timeout.md).
+
+    **NOTE:** This option is deprecated. It was introduced only for the Client Side Operations Timeout specification and
+    will be removed once all drivers complete the CSOT removal.
+
 - `writeConcern`: Optional object. See [commonOptions_writeConcern](#commonOptions_writeConcern).
 
 ### Common Options
@@ -1652,20 +1666,31 @@ between drivers that eagerly create a server-side cursor and those that do so la
 The following arguments are supported:
 
 - `command`: Required document. The command to be executed.
+
 - `commandName`: Required string. The name of the command to run. This is used by languages that are unable preserve the
     order of keys in the `command` argument when parsing YAML/JSON.
+
 - `readPreference`: Optional object. See [commonOptions_readPreference](#commonOptions_readPreference).
+
 - `session`: Optional string. See [commonOptions_session](#commonOptions_session).
+
 - `batchSize`: Optional positive integer value. Use this value to configure the `batchSize` option sent on subsequent
     `getMore` commands.
+
 - `maxTimeMS`: Optional non-negative integer value. Use this value to configure the `maxTimeMS` option sent on
     subsequent `getMore` commands.
+
 - `comment`: Optional BSON value. Use this value to configure the `comment` option sent on subsequent `getMore`
     commands.
+
 - `cursorType`: Optional string enum value, one of `'tailable' | 'tailableAwait' | 'nonTailable'`. Use this value to
     configure the enum passed to the `cursorType` option.
+
 - `timeoutMode`: Optional string enum value, one of `'iteration' | 'cursorLifetime'`. Use this value to configure the
     enum passed to the `timeoutMode` option.
+
+    **NOTE:** This option is deprecated. It was introduced only for the Client Side Operations Timeout specification and
+    will be removed once all drivers complete the CSOT removal.
 
 #### createCommandCursor
 
@@ -3481,6 +3506,10 @@ operations and arguments. This is a concession until such time that better proce
 other specs *and* collating spec changes developed in parallel or during the same release cycle.
 
 ## Changelog
+
+- 2026-11-26: Deprecate the options and fields that will be removed once all drivers complete the CSOT removal (Client
+    Side Operations Timeout specification) (`awaitMinPoolSizeMS`, `defaultTimeoutMS`, `isTimeoutError`, `timeoutMS` in
+    `collectionOrDatabaseOptions`, `timeoutMode`).
 
 - 2026-11-03: **Schema version 1.30.**
 

@@ -65,9 +65,7 @@ for further information.
 
 The initial handshake MUST be performed on every socket to any and all servers upon establishing the connection to
 MongoDB, including reconnects of dropped connections and newly discovered members of a cluster. It MUST be the first
-command sent over the respective socket. If the command fails the client MUST disconnect. Timeouts MUST be applied to
-this command per the
-[Client Side Operations Timeout](../client-side-operations-timeout/client-side-operations-timeout.md) specification.
+command sent over the respective socket. If the command fails the client MUST disconnect.
 
 `hello` and legacy hello commands issued after the initial connection handshake MUST NOT contain handshake arguments.
 Any subsequent `hello` or legacy hello calls, such as the ones for topology monitoring purposes, MUST NOT include this
@@ -653,6 +651,7 @@ support the `hello` command, the `helloOk: true` argument is ignored and the leg
 
 ## Changelog
 
+- 2026-11-26: Remove the Client Side Operations Timeout specification and references to it.
 - 2026-10-14: Add `OPENCODE_CLIENT` to the `env.agent` detection table.
 - 2026-09-22: Add `env.agent` to `client` document for agentic client identification.
 - 2026-09-11: Require `driver.name` and `driver.version` entries to correspond by index, and clarify that duplicate

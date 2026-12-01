@@ -1,3 +1,7 @@
+# NOTE: DEPRECATED. The tests in this file cover the `timeoutMS` option. This is
+# deprecated as part of the CSOT removal
+# (../../../client-side-operations-timeout) and will be removed once all drivers
+# complete the CSOT removal.
 runOn:
   - minServerVersion: "4.4"
 database_name: &database_name "cse-timeouts-db"
