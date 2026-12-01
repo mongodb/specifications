@@ -290,18 +290,10 @@ its topology according to the SDAM spec (see:
 [Error Handling](../server-discovery-and-monitoring/server-discovery-and-monitoring.md#error-handling)) and capture this
 original retryable error.
 
-Drivers MUST then retry the operation as many times as necessary until any one of the following conditions is reached:
+Drivers MUST retry the operation once. Drivers that provide a per-operation timeout option MAY time out the operation
+earlier, when that timeout expires.
 
-- the operation succeeds.
-
-- the operation fails with a non-retryable error.
-
-- CSOT is enabled and the operation times out per
-    [Client Side Operations Timeout: Retryability](../client-side-operations-timeout/client-side-operations-timeout.md#retryability).
-
-- CSOT is not enabled and one retry was attempted.
-
-For each retry attempt, drivers MUST select a writable server. For sharded clusters, the server address on which the
+For the retry attempt, drivers MUST select a writable server. For sharded clusters, the server address on which the
 operation failed MUST be provided to the server selection mechanism as a member of the deprioritized server address
 list. For all other topologies, the server address on which the operation failed MUST be provided to the server
 selection mechanism as a member of the deprioritized server address list only if the error is labelled with
@@ -445,15 +437,10 @@ function executeRetryableWrite(command, session) {
       throw previousError;
     }
 
-    if (timeoutMS == null) {
-      /* If CSOT is not enabled, allow any retryable error from the second
-       * attempt to propagate to our caller, as it will be just as relevant
-       * (if not more relevant) than the original error. */
-      if (retrying) {
-        throw previousError;
-      }
-    } else if (isExpired(timeoutMS)) {
-      /* CSOT is enabled and the operation has timed out. */
+    /* Allow any retryable error from the second attempt to propagate to our
+     * caller, as it will be just as relevant (if not more relevant) than the
+     * original error. */
+    if (retrying) {
       throw previousError;
     }
     retrying = true;
@@ -577,11 +564,6 @@ outage. In the case of a persistent outage, multiple retry attempts are fruitles
 [How To Write Resilient MongoDB Applications](https://emptysqua.re/blog/how-to-write-resilient-mongodb-applications/)
 for additional discussion on this strategy.
 
-However when [Client Side Operations Timeout](../client-side-operations-timeout/client-side-operations-timeout.md) is
-enabled, the driver will retry multiple times until the operation succeeds, a non-retryable error is encountered, or the
-timeout expires. Retrying multiple times provides greater resilience to cascading failures such as rolling server
-restarts during planned maintenance events.
-
 ### What if the transaction number overflows?
 
 Since server sessions are pooled and session lifetimes are configurable on the server, it is theoretically possible for
@@ -674,6 +656,8 @@ which only happens when the retryWrites option is true on the client. For the dr
 retryWrites is not true would be inconsistent with the server and potentially confusing to developers.
 
 ## Changelog
+
+- 2026-11-26: Remove the Client Side Operations Timeout specification. Drivers make a single retry attempt again.
 
 - 2026-06-17: Remove pre-4.2 version references;
 

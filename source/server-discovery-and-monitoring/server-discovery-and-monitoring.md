@@ -230,8 +230,6 @@ Fields:
 
 - `roundTripTime`: the duration of the hello or legacy hello call. Default null.
 
-- `minRoundTripTime`: the minimum RTT for the server. Default null.
-
 - `lastWriteDate`: a 64-bit BSON datetime or null. The `lastWriteDate` from the server's most recent hello or legacy
     hello response.
 
@@ -270,9 +268,6 @@ Fields:
 
 - (=) `topologyVersion`: A topologyVersion or null. Default null. The "topologyVersion" from the server's most recent
     hello or legacy hello response or [State Change Error](#state-change-error).
-
-- (=) `iscryptd`: boolean indicating if the server is a
-    [mongocryptd](../client-side-encryption/client-side-encryption.md#mongocryptd) server. Default null.
 
 "Passives" are priority-zero replica set members that cannot become primary. The client treats them precisely the same
 as other members.
@@ -492,8 +487,8 @@ ServerDescription is changed to Unknown in the circumstances outlined.
 #### roundTripTime
 
 Drivers MUST record the server's [round trip time](#round-trip-time) (RTT) after each successful call to hello or legacy
-hello. The Server Selection Spec describes how RTT is averaged and how it is used in server selection. Drivers MUST also
-record the server's minimum RTT per [Server Monitoring (Measuring RTT)](server-monitoring.md#measuring-rtt).
+hello. The Server Selection Spec describes how RTT is averaged and how it is used in server selection. Drivers MAY
+record additional RTT statistics (for example the minimum RTT).
 
 If a hello or legacy hello call fails, the RTT is not updated. Furthermore, while a server's type is Unknown its RTT is
 null, and if it changes from a known type to Unknown its RTT is set to null. However, if it changes from one known type
@@ -1920,6 +1915,9 @@ Mathias Stearn's beautiful design for replica set monitoring in mongos 2.6 contr
 oversaw the specification process.
 
 ## Changelog
+
+- 2026-11-26: Remove the Client Side Operations Timeout specification and the functionality that only it used (minimum
+    RTT tracking, `minRoundTripTime` and `iscryptd`).
 
 - 2026-06-17: Remove pre-4.2 version references.
 

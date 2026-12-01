@@ -852,11 +852,6 @@ All drivers MUST document how users can iterate a change stream and receive *all
 example. The documentation MUST state that users intending to store the resume token should use this method to get the
 most up to date resume token.
 
-##### Timeouts
-
-Drivers MUST apply timeouts to change stream establishment, iteration, and resume attempts per
-[Client Side Operations Timeout: Change Streams](../client-side-operations-timeout/client-side-operations-timeout.md#change-streams).
-
 ##### Notes and Restrictions
 
 **1. `fullDocument: updateLookup` can result in change documents larger than 16 MiB**
@@ -1023,6 +1018,8 @@ There should be no backwards compatibility concerns.
 - RUBY (RUBY-1228)
 
 ## Changelog
+
+- 2026-11-26: Remove the Client Side Operations Timeout specification and references to it.
 
 - 2026-06-17: Remove pre-4.2 version references.
 

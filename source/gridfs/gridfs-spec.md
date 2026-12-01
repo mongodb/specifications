@@ -208,11 +208,6 @@ A non-exhaustive list of acceptable deviations are as follows:
 When using a fluent-style builder, all options should be named rather than inventing a new word to include in the
 pipeline (like options). Required parameters are still required to be on the initiating constructor.
 
-#### Timeouts
-
-Drivers MUST enforce timeouts for all operations per
-[Client Side Operations Timeout: GridFS API](../client-side-operations-timeout/client-side-operations-timeout.md#gridfs-api).
-
 ### Naming
 
 All drivers MUST name operations, objects, and parameters as defined in the following sections.
@@ -1114,6 +1109,7 @@ system?") it is a potential area of growth for the future.
 
 ## Changelog
 
+- 2026-11-26: Remove the Client Side Operations Timeout specification and references to it.
 - 2026-09-10: Require `$eq` when a query includes a user-provided file ID.
 - 2026-06-17: Remove pre-4.2 version references.
 - 2024-10-30: Add `delete_by_name` and `rename_by_name`

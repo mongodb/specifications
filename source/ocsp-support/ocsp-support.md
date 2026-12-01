@@ -61,10 +61,8 @@ SHOULD end the connection.
     `tlsDisableOCSPEndpointCheck` or `tlsDisableCertificateRevocationCheck` is false
     ([if the driver supports these options](#mongoclient-configuration)), the driver SHOULD send HTTP requests to the
     responders in parallel. The first valid response that concretely marks the certificate status as good or revoked
-    should be used. A timeout should be applied to requests per the
-    [Client Side Operations Timeout](../client-side-operations-timeout/client-side-operations-timeout.md)
-    specification, with a default timeout of five seconds. The status for a response should only be checked if the
-    response is valid per [RFC 6960 Section 3.2](https://tools.ietf.org/html/rfc6960#section-3.2)
+    should be used. A five-second timeout SHOULD be used for the requests. The status for a response should only be
+    checked if the response is valid per [RFC 6960 Section 3.2](https://tools.ietf.org/html/rfc6960#section-3.2)
 8. If any unvalidated intermediate certificates remain and those certificates have OCSP endpoints, for each
     certificate, the driver SHOULD NOT reach out to the OCSP endpoint specified and attempt to validate that
     certificate.\*
@@ -533,6 +531,8 @@ library has contacted the OCSP endpoint specified in the server's certificate. T
     OCSP cache for a response from an OCSP endpoint specified in the server's certificate.
 
 ## Changelog
+
+- 2026-11-26: Remove the Client Side Operations Timeout specification and references to it.
 
 - 2026-06-17: Remove pre-4.2 version references.
 

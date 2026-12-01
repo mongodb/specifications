@@ -231,12 +231,11 @@ mongos currently uses `localThreshold` and MAY continue to do so.
 
 #### serverSelectionTimeoutMS
 
-This defines the maximum time to block for server selection before throwing an exception. The default is 30,000
-(milliseconds). It MUST be configurable at the client level. It MUST NOT be configurable at the level of a database
-object, collection object, or at the level of an individual query.
+This defines how long to block for server selection before throwing an exception. The default is 30,000 (milliseconds).
+It MUST be configurable at the client level. It MUST NOT be configurable at the level of a database object, collection
+object, or at the level of an individual query.
 
-The actual timeout for server selection can be less than `serverSelectionTimeoutMS`. See [Timeouts](#timeouts) for rules
-to compute the exact value.
+Drivers that provide a per-operation timeout option MAY end server selection earlier, when that timeout expires.
 
 This default value was chosen to be sufficient for a typical server primary election to complete. As the server improves
 the speed of elections, this number may be revised downward.
@@ -664,12 +663,6 @@ preference and, on success, returns a ServerDescription for an operation of the 
 Server selection varies depending on whether a client is multi-threaded/asynchronous or single-threaded because a
 single-threaded client cannot rely on the topology state being updated in the background.
 
-#### Timeouts
-
-Multi-threaded drivers and single-threaded drivers with `serverSelectionTryOnce` set to false MUST enforce a timeout for
-the server selection process. The timeout MUST be computed as described in
-[Client Side Operations Timeout: Server Selection](../client-side-operations-timeout/client-side-operations-timeout.md#server-selection).
-
 #### Multi-threaded or asynchronous server selection
 
 A driver that uses multi-threaded or asynchronous monitoring MUST unblock waiting operations as soon as server selection
@@ -731,17 +724,17 @@ For multi-threaded clients, the server selection algorithm is as follows:
 Single-threaded drivers do not monitor the topology in the background. Instead, they MUST periodically update the
 topology during server selection as described below.
 
-When `serverSelectionTryOnce` is true, server selection timeouts have no effect; a single immediate topology check will
+When `serverSelectionTryOnce` is true, `serverSelectionTimeoutMS` has no effect; a single immediate topology check will
 be done if the topology starts stale or if the first selection attempt fails.
 
 When `serverSelectionTryOnce` is false, then the server selection loops until a server is successfully selected or until
-the selection timeout is exceeded.
+`serverSelectionTimeoutMS` is exceeded.
 
 Therefore, for single-threaded clients, the server selection algorithm is as follows:
 
 1. Record the server selection start time and log a
     ["Server selection started" message](#server-selection-started-message).
-2. Record the maximum time as start time plus the computed timeout
+2. Record the maximum time as start time plus `serverSelectionTimeoutMS`
 3. If the topology has not been scanned in `heartbeatFrequencyMS` milliseconds, mark the topology stale
 4. If the topology is stale, proceed as follows:
     - record the target scan time as last scan time plus `minHeartBeatFrequencyMS`
@@ -777,13 +770,13 @@ Before using a socket to the selected server, drivers MUST check whether the soc
 update the ServerDescription for the selected server. After updating, if the server is no longer suitable, the driver
 MUST repeat the server selection algorithm and select a new server.
 
-Because single-threaded selection can do a blocking immediate check, the server selection timeout is not a hard
-deadline. The actual maximum server selection time for any given request can vary from the timeout minus
-`minHeartbeatFrequencyMS` to the timeout plus the time required for a blocking scan.
+Because single-threaded selection can do a blocking immediate check, `serverSelectionTimeoutMS` is not a hard deadline.
+The actual maximum server selection time for any given request can vary from `serverSelectionTimeoutMS` minus
+`minHeartbeatFrequencyMS` to `serverSelectionTimeoutMS` plus the time required for a blocking scan.
 
 Single-threaded drivers MUST document that when `serverSelectionTryOne` is true, selection may take up to the time
-required for a blocking scan, and when `serverSelectionTryOne` is false, selection may take up to the timeout plus the
-time required for a blocking scan.
+required for a blocking scan, and when `serverSelectionTryOne` is false, selection may take up to
+`serverSelectionTimeoutMS` plus the time required for a blocking scan.
 
 #### Topology type: Unknown
 
@@ -1142,7 +1135,7 @@ def getServer(criteria):
     client.lock.acquire()
 
     now = gettime()
-    endTime = now + computed server selection timeout
+    endTime = now + serverSelectionTimeoutMS
 
     log a "server selection started" message
     while true:
@@ -1203,7 +1196,7 @@ The following is pseudocode for [single-threaded server selection](#single-threa
 def getServer(criteria):
     startTime = gettime()
     loopEndTime = startTime
-    maxTime = startTime + computed server selection timeout
+    maxTime = startTime + serverSelectionTimeoutMS/1000
     nextUpdateTime = topologyDescription.lastUpdateTime
                     + heartbeatFrequencyMS/1000:
 
@@ -1443,7 +1436,7 @@ single attempt to update the topology to service the request is acceptable.
 
 A user of a single-threaded driver who prefers resilience in the face of topology problems, rather than short response
 times, can turn the "try once" mode off. Then driver rescans the topology every minHeartbeatFrequencyMS until a suitable
-server is found or the timeout expires.
+server is found or the serverSelectionTimeoutMS expires.
 
 ### What is the purpose of socketCheckIntervalMS?
 
@@ -1616,6 +1609,9 @@ a retry on that operation unless there are no other suitable servers.
     specification
 
 ## Changelog
+
+- 2026-11-26: Remove the Client Side Operations Timeout specification; server selection is bounded by
+    `serverSelectionTimeoutMS` again.
 
 - 2026-06-17: Remove pre-4.2 version references.
 

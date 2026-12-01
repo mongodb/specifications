@@ -8,10 +8,6 @@ This document describes the format of the driver spec tests included in the JSON
 sub-directory. Tests in the `unified` directory are written using the
 [Unified Test Format](../../unified-test-format/unified-test-format.md).
 
-The `timeoutMS.yml`/`timeoutMS.json` files in this directory contain tests for the `timeoutMS` option and its
-application to the client-side encryption feature. Drivers MUST only run these tests after implementing the
-[Client Side Operations Timeout](../../client-side-operations-timeout/client-side-operations-timeout.md) specification.
-
 Additional prose tests, that are not represented in the spec tests, are described and MUST be implemented by all
 drivers.
 
@@ -109,10 +105,7 @@ Each YAML file has the following keys:
         - `collectionOptions`: Unchanged from Transactions spec tests.
         - `command_name`: Unchanged from Transactions spec tests.
         - `arguments`: Unchanged from Transactions spec tests.
-        - `result`: Same as the Transactions spec test format with one addition: if the operation is expected to return an
-            error, the `result` document may contain an `isTimeoutError` boolean field. If `true`, the test runner MUST
-            assert that the error represents a timeout due to the use of the `timeoutMS` option. If `false`, the test runner
-            MUST assert that the error does not represent a timeout.
+        - `result`: Same as the Transactions spec test format.
     - `expectations`: Unchanged from Transactions spec tests.
     - `outcome`: Unchanged from Transactions spec tests.
 
@@ -4612,24 +4605,7 @@ Call `client_encryption.createDataKey()` with the same provider and `masterKey` 
 
 Expect this to fail.
 
-#### Case 5: callback receives timeout
-
-This case MUST only be run by drivers that have implemented
-[CSOT](../../client-side-operations-timeout/client-side-operations-timeout.md).
-
-Create a `ClientEncryption` object with:
-
-- `keyVaultNamespace` set to `keyvault.datakeys` and a `MongoClient` configured with `timeoutMS: 1000` as the
-    `keyVaultClient`.
-- `kmsProviders`: `{ "aws": { <AWS credentials> } }`.
-- `kmsConnectCallback`: a callback that records the timeout value it receives and then proceeds normally (performs the
-    HTTP CONNECT through the plain HTTP proxy on port 9004 as described in Setup).
-
-Call `client_encryption.createDataKey()` with the same provider and `masterKey` as Case 1.
-
-Expect this to succeed.
-
-Assert that the callback was called with a non-zero timeout.
+#### Case 5: removed test
 
 #### Case 6: Retry
 
