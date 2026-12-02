@@ -76,6 +76,12 @@ initial seedlist discovery. Periodic scan MUST follow these rules:
         configured, the given validator MUST be used to verify the returned host names, and any error raised by the
         validator MUST be treated as a `false` response.
 
+    Unless a validator is configured, the returned host name MUST also satisfy the
+    [hostname label requirement](../initial-dns-seedlist-discovery/initial-dns-seedlist-discovery.md#hostname-label-requirement),
+    and a verified host name MUST be used to populate the topology as described in
+    [Querying DNS](../initial-dns-seedlist-discovery/initial-dns-seedlist-discovery.md#querying-dns), without
+    percent-decoding or any other re-parsing.
+
     Regardless of how verification is accomplished, when this verification fails, a driver:
 
     - MUST NOT add such a non-compliant host name to the topology
@@ -191,6 +197,8 @@ This specification has no security implications beyond the ones associated with 
 No future work is expected.
 
 ## Changelog
+
+- 2026-11-10: Apply the hostname label requirement to returned host names.
 
 - 2026-09-16: Add `srvHostValidator` as a MongoClient option.
 

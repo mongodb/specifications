@@ -202,12 +202,13 @@ found.
 
 Before validating returned hostnames, drivers MUST normalize them as follows, in this order:
 
-1. Any trailing `.` MUST be stripped. For example, `host.mydomain.net.` becomes `host.mydomain.net`.
-2. The hostname MUST be converted to its A-label (Punycode) form.
+1. A single trailing `.` MUST be stripped. For example, `host.mydomain.net.` becomes `host.mydomain.net`.
+2. The hostname MUST be converted to its A-label (Punycode) form. If Punycode conversion fails, the driver MUST raise an
+    error and MUST NOT initiate a connection to the hostname.
 3. The hostname MUST be normalized to lowercase using ASCII case folding.
 
 Drivers MUST use the normalized hostnames, rather than the hostnames exactly as returned by DNS, to populate the
-seedlist.
+seedlist. Drivers MUST NOT modify the normalized hostnames when populating the seedlist.
 
 The `{domainname}` that returned hostnames are validated against MUST have the same three normalizations applied, so
 that neither trailing dots, case, nor Unicode/Punycode encoding can affect the comparison. When `{domainname}` comes
@@ -217,19 +218,22 @@ leading `.` that step 6 prepends makes the value a label-aligned suffix and is n
 Drivers MAY differ in which IDNA processing standard they use for the A-label conversion as long as the same conversion
 is applied to both sides of the comparison: the returned hostnames and the `{domainname}` they are validated against.
 
-A driver MUST verify every host name returned through SRV records. How that verification is performed depends on which
+A driver MUST validate every host name returned through SRV records. How that validation is performed depends on which
 options are configured:
 
 - When neither [`srvAllowedHostsSuffix`](#srvallowedhostssuffix) nor [`srvHostValidator`](#srvhostvalidator) is
     configured, the returned host name MUST share the original SRV's `{domainname}`. In addition, when the SRV record
     hostname has fewer than three `.` separated parts, the returned hostname MUST have at least one more domain level
-    than the SRV record hostname.
+    than the SRV record hostname. The returned host name MUST also satisfy the
+    [label requirement](#hostname-label-requirement).
 - When [`srvAllowedHostsSuffix`](#srvallowedhostssuffix) is configured, the returned host name MUST end in `.` followed
-    by the `srvAllowedHostsSuffix` value after normalization.
+    by the `srvAllowedHostsSuffix` value after normalization. The returned host name MUST also satisfy the
+    [label requirement](#hostname-label-requirement).
 - When [`srvHostValidator`](#srvhostvalidator) is configured, the driver MUST pass each returned host name to the
     validator and MUST treat the value it returns as the complete verdict: a returned host name is valid if and only if
-    the validator returns `true`. Drivers MUST NOT additionally apply the `{domainname}` check or the domain level
-    requirement described above, whether before or after calling the validator.
+    the validator returns `true`. Drivers MUST NOT additionally apply the `{domainname}` check, the domain level
+    requirement or the [label requirement](#hostname-label-requirement) described above, whether before or after calling
+    the validator.
 
 Drivers MUST raise an error and MUST NOT initiate a connection to any returned hostname which does not fulfill these
 requirements.
@@ -243,6 +247,16 @@ If `srvMaxHosts` is greater than zero and less than the number of hosts in the D
 select that many hosts and use them to populate the seedlist. Drivers SHOULD use the
 [Fisher-Yates shuffle](https://en.wikipedia.org/wiki/Fisher%E2%80%93Yates_shuffle#The_modern_algorithm) for
 randomization.
+
+##### Hostname label requirement
+
+After normalization, every `.` separated label of a returned host name MUST be non-empty and MUST contain only ASCII
+letters, digits, hyphen (`-`) and underscore (`_`). A host name that does not satisfy this requirement does not fulfill
+the verification requirements above. For example, none of the following are valid returned host names for
+`mongodb+srv://prod.example.com`: `[host].example.com`, `host,x.example.com`, `host#.example.com`,
+`host:27017.example.com`, `host%2Eexample.com`, `a..example.com` and `hos t.example.com`.
+
+The requirement does not apply to the `srvAllowedHostsSuffix` value.
 
 ### Default Connection String Options
 
@@ -412,6 +426,29 @@ In [srvAllowedHostsSuffix](#srvallowedhostssuffix), the 4th step of validation f
 Without the allowlist, these suffixes would be rejected by the PSL algorithm -- specifically the `*` rule. The suffixes
 on this list are all either specially reserved or commonly recognized for private usage.
 
+### Rationale for the hostname label requirement
+
+The domain check only compares the end of a returned host name, so it says nothing about the labels in front of it. A
+host name such as `[attacker.example].mongodb.com` or `attacker.example,x.mongodb.com` ends in the SRV's domain, yet a
+driver that later parses the host name as a host list, a URL authority or a `[host]` literal can end up connecting to
+`attacker.example`. Reports against the Java and C# drivers had exactly this shape. Rejecting a list of known bad
+delimiters would miss the next one, so the requirement lists the characters that are allowed instead.
+
+The allowed set is deliberately smaller than RFC 1123 in what it checks, to avoid rejecting host names that resolve and
+are in use today: it applies no length limits and no rules about leading or trailing hyphens, and it allows underscore.
+Non-ASCII names are not a concern because the requirement applies after conversion to A-label form.
+
+The requirement is not applied to the `srvAllowedHostsSuffix` value itself. That value is set by the application, not
+returned by DNS, so an attacker who controls the DNS responder cannot change it. Additionally, the
+[srvAllowedHostsSuffix](#srvallowedhostssuffix) section requires that drivers do not validate the hostname suffix value.
+Not applying the hostname label requirement does allow invalid hostname suffixes to be set (e.g.
+`srvAllowedHostsSuffix=ex%21ample.com`), but any invalid SRV hostname is still filtered out by the hostname label
+requirement, resulting in no hosts to connect to.
+
+The requirement is not applied when `srvHostValidator` is configured, because the validator is already the complete
+verdict. Requiring drivers to use a verified host name as-is, and never to re-parse it, keeps a host name that was
+validated as one host from becoming a different host later, even if the label requirement is relaxed in the future.
+
 ## Justifications
 
 ### Why Are Multiple Key-Value Pairs Allowed in One TXT Record?
@@ -447,6 +484,11 @@ There are no backwards compatibility concerns.
 In the future we could consider using the priority and weight fields of the SRV records.
 
 ## ChangeLog
+
+- 2026-11-20: Require each label of a returned SRV host name to be non-empty and to consist only of ASCII letters,
+    digits, hyphen and underscore. Require a verified host name to be used as the seed's host without further parsing.
+    Also clarify that only a single trailing `.` is stripped from a returned SRV host name, and clarify what happens
+    when Punycode conversion fails.
 
 - 2026-11-13: Document rationale for PSL validation and change SHOULD to MAY.
 
