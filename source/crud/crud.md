@@ -332,8 +332,8 @@ class AggregateOptions {
    * Query settings to apply to this operation. Query settings can be used to add index hints, define operation
    * rejection filters, and set other fields for all executions of a given query shape on a cluster.
    *
-   * For more details, see the setQuerySettings documentation:
-   * https://www.mongodb.com/docs/manual/reference/command/setquerysettings/
+   * For a full list of supported fields, see the setQuerySettings command fields documentation:
+   * https://www.mongodb.com/docs/manual/reference/command/setquerysettings/#command-fields
    *
    * This option is sent only if the caller explicitly provides a value. The default is to not send a value.
    * This option is only supported by MongoDB server versions 9.0+.
@@ -412,8 +412,8 @@ class CountOptions {
    * Query settings to apply to this operation. Query settings can be used to add index hints, define operation
    * rejection filters, and set other fields for all executions of a given query shape on a cluster.
    *
-   * For more details, see the setQuerySettings documentation:
-   * https://www.mongodb.com/docs/manual/reference/command/setquerysettings/
+   * For a full list of supported fields, see the setQuerySettings command fields documentation:
+   * https://www.mongodb.com/docs/manual/reference/command/setquerysettings/#command-fields
    *
    * This option is only supported by countDocuments. The count command does not support this option, and the server
    * will return an error if it is specified for the deprecated count helper.
@@ -527,8 +527,8 @@ class DistinctOptions {
    * Query settings to apply to this operation. Query settings can be used to add index hints, define operation
    * rejection filters, and set other fields for all executions of a given query shape on a cluster.
    *
-   * For more details, see the setQuerySettings documentation:
-   * https://www.mongodb.com/docs/manual/reference/command/setquerysettings/
+   * For a full list of supported fields, see the setQuerySettings command fields documentation:
+   * https://www.mongodb.com/docs/manual/reference/command/setquerysettings/#command-fields
    *
    * This option is sent only if the caller explicitly provides a value. The default is to not send a value.
    * This option is only supported by MongoDB server versions 9.0+.
@@ -819,8 +819,8 @@ class FindOptions {
    * Query settings to apply to this operation. Query settings can be used to add index hints, define operation
    * rejection filters, and set other fields for all executions of a given query shape on a cluster.
    *
-   * For more details, see the setQuerySettings documentation:
-   * https://www.mongodb.com/docs/manual/reference/command/setquerysettings/
+   * For a full list of supported fields, see the setQuerySettings command fields documentation:
+   * https://www.mongodb.com/docs/manual/reference/command/setquerysettings/#command-fields
    *
    * This option is sent only if the caller explicitly provides a value. The default is to not send a value.
    * This option is only supported by MongoDB server versions 9.0+.
