@@ -1187,6 +1187,8 @@ from mistakenly specifying this option, drivers manually verify it is only sent 
 
 #### Changelog
 
+- 2026-11-30: Added prose test for creating a search index without specifying `name` and `type`.
+
 - 2026-06-17: Remove pre-4.2 version references.
 
 - 2025-12-18: Search index tests only assert `latestDefinition.mappings.dynamic` values.
