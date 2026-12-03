@@ -685,20 +685,12 @@ Additionally, when a driver first releases OpenTelemetry support, it SHOULD comp
 `off`) once against the commit before OpenTelemetry support was added, and record the overhead it measures.
 
 Drivers MUST use their standardized performance testing infrastructure (see
-[Performance Benchmarking](../benchmarking/benchmarking.md)) rather than a purpose-built OpenTelemetry benchmark.
+[Performance Benchmarking](../benchmarking/benchmarking.md)) rather than a purpose-built OpenTelemetry benchmark, and
+follow its guidance on
+[comparing configurations and mitigating noise](../benchmarking/benchmarking.md#comparing-configurations-and-mitigating-noise).
 
 Drivers MUST measure the `Small doc insertOne` and `Find one by ID` tasks, through both the synchronous and the
 asynchronous API where a driver has both.
-
-The overheads measured are small differences between two noisy numbers. Drivers SHOULD run the whole set of
-configurations interleaved and rotate their order between repetitions, run compared configurations on the same host, and
-judge the trend over several runs rather than a single run against a threshold.
-
-Drivers SHOULD run the benchmarks in the runtime's default production configuration, with warm-up and iterations as in
-[Performance Benchmarking](../benchmarking/benchmarking.md).
-
-Drivers MAY also record the CPU time per operation alongside the throughput score: it excludes waiting on the server, so
-it is usually less noisy than throughput.
 
 SDK configurations SHOULD NOT install an exporter or a span processor. Spans are still sampled and recorded without
 them; processing cost depends on the host application's choice of processor.
@@ -781,6 +773,10 @@ express "drivers with [driver-managed log output](#driver-managed-log-output)". 
 drivers would read as non-compliance. Prose tests describe both checks once and let each driver run what applies.
 
 ## Changelog
+
+- 2026-11-30: Moved general benchmarking and noise-mitigation guidance to
+    [Performance Benchmarking](../benchmarking/benchmarking.md#comparing-configurations-and-mitigating-noise)
+    (DRIVERS-3721).
 
 - 2026-11-12: Added the Correlating Log Messages with Traces section: covered log messages MUST be emitted while their
     covering span is current, and drivers with driver-managed log output SHOULD add the trace context fields defined in
