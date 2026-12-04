@@ -580,6 +580,36 @@ single batch callback where the API offers one. Such a callback runs on the SDK'
 atomic counters or snapshots; it MUST NOT take the pool's lock or walk its connection list. The four histograms are
 always [recorded measurements](#recorded-measurement).
 
+##### Recording Measurements Within the Span Scope
+
+OpenTelemetry SDKs attach an exemplar to a measurement by reading the span that is current when the measurement is
+recorded (see [Exemplar](#exemplar) in Terms). This section therefore specifies which span is current when a driver
+records a measurement, in the same way that
+[Correlating Log Messages with Traces](#correlating-log-messages-with-traces) specifies it for log messages. The
+"covering span" of a measurement is the span it belongs to.
+
+| Measurement                                                                                                                                                                                               | Covering span                                   |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `db.client.operation.duration`                                                                                                                                                                            | The command span of that attempt                |
+| `db.client.connection.wait_time`, `db.client.connection.timeouts`                                                                                                                                         | The operation span; checkout happens inside it  |
+| `db.client.connection.use_time`, `db.client.connection.create_time`, `db.client.connection.count`, `db.client.connection.limit`, `db.client.connection.idle.min`, `db.client.connection.pending_requests` | None; recorded wherever they occur, or observed |
+
+When tracing and metrics are both enabled, drivers MUST record each measurement that has a covering span while that span
+is the current span. In asynchronous code the driver MUST make the covering span current on whichever thread or callback
+records the measurement. Where the metrics API takes an explicit context on the `record` call instead of reading an
+ambient one, the driver MUST pass the context that carries the covering span; when tracing is disabled it MUST pass the
+context it has and still record.
+
+This section does not change span timing, and does not require a span to be made current for measurements that have no
+covering span.
+
+Drivers MUST NOT read, construct or attach exemplars themselves, and MUST NOT configure exemplar filters or reservoirs.
+With tracing disabled, or when the current span is not sampled, the SDK records the measurement without an exemplar;
+this is the OpenTelemetry default (`TraceBased` exemplar filter) and not a driver defect. Observable instruments never
+carry exemplars. When the server joins the trace (see
+[Propagating Trace Context to the Server](#propagating-trace-context-to-the-server)), an exemplar on
+`db.client.operation.duration` leads to a trace that also contains the server's span for that command.
+
 ##### Cardinality
 
 See [Performance Implications](#performance-implications).
