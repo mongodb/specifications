@@ -330,3 +330,109 @@ object with a `write(log)` method.
     destination. Perform an `insertOne` on a test collection and record its `insert` command span.
 2. Inside the callback, assert that the current span is the `insert` command span when "Command started" and "Command
     succeeded" are written.
+
+#### Metrics
+
+These tests verify [Instrumenting Metrics](../open-telemetry.md#instrumenting-metrics). They require an in-memory metric
+reader (or the equivalent in the driver's instrumentation framework) that exposes recorded data points with their
+attributes and, for Test 19, their exemplars. Drivers that provide both a synchronous and an asynchronous API run these
+tests through both. "Metrics enabled" means the `metrics.enabled` client option or the
+`OTEL_#{LANG}_INSTRUMENTATION_MONGODB_METRICS_ENABLED` variable.
+
+*Test 16: Operation duration histogram*
+
+1. Create a `MongoClient` with metrics enabled and tracing disabled.
+2. Perform an `insertOne` on a test collection.
+3. Assert that exactly one `db.client.operation.duration` data point was recorded for the `insert` command, with
+    `db.system.name` = `mongodb`, `db.operation.name` = `insert`, `db.namespace` = the test database,
+    `db.collection.name` = the test collection, `server.address` and `server.port` of the server used, and no
+    `error.type`, `db.response.status_code`, `db.query.summary`, `db.query.text` or `db.mongodb.*` attribute other than
+    `db.mongodb.client.name`.
+4. Configure a `failCommand` fail point for `find` with error code `8` (`UnknownError`) once, perform a `find`, and
+    assert the resulting data point carries `error.type` = `8` and `db.response.status_code` = `8`.
+5. Configure a `failCommand` fail point for `find` with error code `91` (`ShutdownInProgress`) once, perform a `find`
+    with retryable reads enabled, and assert two `find` data points were recorded: one with `error.type` = `91` and one
+    without `error.type`.
+6. Assert every value recorded differs from the `duration` reported by the corresponding `CommandSucceededEvent` or
+    `CommandFailedEvent`, converted to seconds, by at most 10% or 1 ms, whichever is larger.
+
+*Test 17: Commands without a command span are not measured*
+
+1. Create a `MongoClient` with metrics enabled against a server that requires authentication, and perform one
+    `insertOne`.
+2. Assert that no `db.client.operation.duration` data point has `db.operation.name` equal to `hello`, `isMaster`,
+    `saslStart`, `saslContinue` or `authenticate`, after waiting for at least one heartbeat. Skip the authentication
+    names when the test environment has no authentication enabled.
+3. Assert that exactly one `db.client.operation.duration` data point exists for `insert`.
+4. Run `createUser` through the database `runCommand` API (then `dropUser`), and assert that no data point has
+    `db.operation.name` = `createUser`.
+
+*Test 18: Connection pool metrics*
+
+Applies to drivers that record the connection pool metrics.
+
+1. Create a `MongoClient` with metrics enabled, `maxPoolSize=1` and `minPoolSize=0`, and perform one `insertOne`.
+2. Assert that `db.client.connection.count` reports `1` with `db.client.connection.state` = `idle` and nothing with
+    `used` once the operation completed; that `db.client.connection.pending_requests` reports `0`; that
+    `db.client.connection.limit` reports `1`; and that `db.client.connection.create_time`,
+    `db.client.connection.wait_time` and `db.client.connection.use_time` each recorded exactly one value. Every data
+    point carries `db.client.connection.pool.name` = `host:port` of the server, `db.system.name`, `server.address` and
+    `server.port`.
+3. Check out the only connection (for example by blocking an operation with a `failCommand` `blockConnection` fail point
+    on a second thread, or through the driver's internal pool API), then attempt a second operation with
+    `timeoutMS=100` (or `waitQueueTimeoutMS=100` where the driver supports it and not `timeoutMS`). Assert it fails
+    with a checkout timeout, that `db.client.connection.timeouts` reports `1`, and that during the wait
+    `db.client.connection.pending_requests` reported `1`.
+4. Clear the pool by performing an `insertOne` with `retryWrites=false` that a `failCommand` fail point fails once with
+    error code `91` (a "node is shutting down" error, which clears the pool on a non-load-balanced topology). Wait for
+    the `ConnectionClosedEvent` of the stale connection, then assert `db.client.connection.count` reports `0` for both
+    states.
+
+*Test 19: Exemplars on recorded measurements*
+
+Applies to drivers whose metrics SDK or test reader exposes exemplars. Drivers whose metrics API cannot expose exemplars
+under test MAY skip this test and MUST say so in their test suite.
+
+1. Create a `MongoClient` with metrics and tracing enabled, an always-on sampler and the SDK's default exemplar filter.
+2. Start an application span, perform an `insertOne` inside it, and record the `insert` command span.
+3. Assert that the `db.client.operation.duration` data point for `insert` has an exemplar whose trace id equals the
+    command span's trace id and whose span id equals the command span's span id.
+4. Configure a `failCommand` fail point for `find` with error code `91` once and perform a `find` inside the application
+    span with retryable reads enabled. Assert that the `find` data point with `error.type` = `91` has an exemplar whose
+    span id is the first `find` command span's id, and that the `find` data point without `error.type` has an exemplar
+    whose span id is the retry's command span id.
+5. Using a new MeterProvider with a fresh in-memory reader, outside any application span, create a `MongoClient` with
+    metrics enabled and tracing disabled, perform an `insertOne`, and assert the `insert` data point has no exemplar.
+
+*Test 20: Metrics and tracing are independent*
+
+1. Create a `MongoClient` with metrics enabled and tracing disabled, perform an `insertOne`, and assert that at least
+    one `db.client.operation.duration` data point was recorded and no span was emitted.
+2. Create a `MongoClient` with tracing enabled and metrics disabled, perform an `insertOne`, and assert that spans were
+    emitted and no `db.client.operation.duration` data point was recorded.
+3. Set `OTEL_#{LANG}_INSTRUMENTATION_MONGODB_METRICS_ENABLED` to `true` and
+    `OTEL_#{LANG}_INSTRUMENTATION_MONGODB_ENABLED` to `false`, create a `MongoClient` without explicit options, perform
+    an `insertOne`, and assert the same as step 1.
+4. For drivers whose metrics API takes an explicit context on the record call: in step 1, assert the measurement was
+    recorded even though no span was available to put in the context.
+
+*Test 21: Client identity*
+
+1. Create two `MongoClient` instances against the same server, one with `appName=client-a` and one with
+    `appName=client-b`, both with metrics enabled and sharing one MeterProvider, and perform one `insertOne` with each.
+2. Assert two `db.client.operation.duration` series for `insert` exist, identical except for `db.mongodb.client.name` =
+    `client-a` and `client-b`, and, for drivers that record pool metrics, two `db.client.connection.count` series
+    likewise.
+3. Create a third `MongoClient` without `appName`, perform an `insertOne`, and assert its data point carries no
+    `db.mongodb.client.name` attribute (absent, not empty).
+
+*Test 22: Close*
+
+Applies to drivers that record the connection pool metrics.
+
+1. Create a `MongoClient` with metrics enabled. On a second thread, perform an `insertOne` that a `failCommand` fail
+    point (set through a separate client) blocks with `blockConnection: true, blockTimeMS: 500`. While it is blocked,
+    close the client and wait for the blocked operation to finish.
+2. Force a collection cycle and assert that `db.client.connection.count` reports `0` for both `idle` and `used`, that
+    `db.client.connection.pending_requests` reports `0`, and that `db.client.connection.limit` reports `0` for that
+    client's series, and that no observable callback registered by the client is invoked on later collection cycles.
