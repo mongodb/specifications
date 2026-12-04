@@ -118,9 +118,9 @@ instrumentation framework of their ecosystem, and MUST NOT depend on the OpenTel
 #### Enabling, Disabling, and Configuring OpenTelemetry
 
 OpenTelemetry SHOULD be disabled by default. Tracing and metrics are enabled independently of each other: every switch
-below exists once for tracing and once for metrics, and neither signal's switch affects the other. Exemplars (see
-[Recording Measurements Within the Span Scope](#recording-measurements-within-the-span-scope)) appear only when both are
-enabled.
+below exists once for tracing and once for metrics, and neither signal's switch affects the other. Exemplars that point
+at driver spans (see [Recording Measurements Within the Span Scope](#recording-measurements-within-the-span-scope))
+appear only when both are enabled.
 
 Drivers SHOULD support configuring OpenTelemetry on multiple levels.
 
@@ -137,21 +137,21 @@ Drivers SHOULD support configuring OpenTelemetry on multiple levels.
 - **Host Application Level**: If the host application enables OpenTelemetry for all available instrumentations, and a
     driver can detect this, both tracing and metrics SHOULD be enabled in the driver.
 
-Drivers MUST NOT try to detect whether the OpenTelemetry SDK library is available, and enable tracing based on this.
-Drivers MUST NOT add means that configure OpenTelemetry SDK (e.g., setting a specific exporter). Drivers MUST NOT add
-means that configure OpenTelemetry on the host application level (e.g., setting a specific sampler). For metrics this
-includes metric readers, exporters, views, exemplar filters and exemplar reservoirs.
+Drivers MUST NOT try to detect whether the OpenTelemetry SDK library is available, and enable tracing or metrics based
+on this. Drivers MUST NOT add means that configure OpenTelemetry SDK (e.g., setting a specific exporter). Drivers MUST
+NOT add means that configure OpenTelemetry on the host application level (e.g., setting a specific sampler). For metrics
+this includes metric readers, exporters, views, exemplar filters and exemplar reservoirs.
 
 <span id="client-options"></span>
 
 ##### `MongoClient` Options for configuring OpenTelemetry on the client level
 
 Drivers SHOULD add new options to `MongoClient` for configuring OpenTelemetry as described above. These options SHOULD
-be a dictionary that groups all OpenTelemetry-related options, the name of the dictionary SHOULD be `tracing`. The
-dictionary SHOULD contain at least the following options:
+be grouped by signal: a dictionary named `tracing` for tracing options and a dictionary named `metrics` (below) for
+metrics options. The `tracing` dictionary SHOULD contain at least the following options:
 
-- `enabled`: A boolean that enables or disables OpenTelemetry for this `MongoClient` instance. Default is `false` (i.e.,
-    use the driver-level setting).
+- `enabled`: A boolean that enables or disables tracing for this `MongoClient` instance. Default is `false` (i.e., use
+    the driver-level setting).
 - `query_text_max_length`: An integer that sets the maximum length of the `db.query.text` attribute of command spans.
     Default is `0` (i.e., do not add the attribute).
 
@@ -169,7 +169,7 @@ supplied, drivers MUST use the API's global provider. The same applies to the Tr
 Drivers SHOULD support configuration of OpenTelemetry on the driver level via at least the following environment
 variables:
 
-- `OTEL_#{LANG}_INSTRUMENTATION_MONGODB_ENABLED`: enables OpenTelemetry when set to `1`, `true`, `yes`.
+- `OTEL_#{LANG}_INSTRUMENTATION_MONGODB_ENABLED`: enables tracing when set to `1`, `true`, `yes`.
 - `OTEL_#{LANG}_INSTRUMENTATION_MONGODB_QUERY_TEXT_MAX_LENGTH`: An integer that sets the maximum length of the
     `db.query.text` attribute of command spans. Default is `0` (i.e., do not add the attribute).
 - `OTEL_#{LANG}_INSTRUMENTATION_MONGODB_METRICS_ENABLED`: enables metrics when set to `1`, `true`, `yes`. Independent of
@@ -491,17 +491,20 @@ distinguished by [db.mongodb.client.name](#dbmongodbclientname). Drivers MUST NO
 name or create a separate instrumentation scope per client. A failure to create an instrument or to register a callback
 MUST be reported through the metrics API's error handler and MUST NOT fail client construction or any operation.
 
-When metrics are disabled, drivers MUST NOT build metric attributes or record measurements.
+When metrics are disabled, drivers MUST NOT create instruments, register observable instrument callbacks, build metric
+attributes or record measurements.
 
 ##### db.client.operation.duration
 
 A Histogram with unit `s` and a floating point value. Drivers SHOULD pass the bucket boundaries advisory
 `[0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10]` where the API supports advisory parameters.
 
-Drivers MUST record one measurement for every command that receives a command span under
+Drivers MUST record one measurement for every command that would receive a command span under
 [Instrumenting Server Commands](#instrumenting-server-commands), whether or not tracing is enabled: every server command
-sent as a result of a public API call, except sensitive commands. Each retry is a separate measurement. Commands that
-receive no command span, such as handshake, authentication and monitoring commands, MUST NOT be measured.
+sent as a result of a public API call, except sensitive commands. Each retry is a separate measurement. The following
+MUST NOT be measured: connection handshake commands (`hello` or legacy hello sent while establishing a connection),
+authentication commands (including `saslStart`, `saslContinue` and `authenticate`), server monitoring and
+round-trip-time commands, and sensitive commands as defined in the Command Logging and Monitoring specification.
 
 The value is the `duration` that the
 [Command Logging and Monitoring](../command-logging-and-monitoring/command-logging-and-monitoring.md) specification
@@ -531,9 +534,9 @@ reason.
 
 The value of the `appName` configured on the `MongoClient`, the same string the
 [handshake](../mongodb-handshake/handshake.md) sends. Drivers MUST add it to every metric defined in this specification
-when `appName` is set, and MUST omit it otherwise. Several `MongoClient` instances in one process that share a Meter and
-have no `appName` produce merged series; applications that run more than one client against the same servers are
-expected to set a distinct `appName` on each.
+when `appName` is set to a non-empty value, and MUST omit it otherwise. Several `MongoClient` instances in one process
+that share a Meter and have no `appName` produce merged series; applications that run more than one client against the
+same servers are expected to set a distinct `appName` on each.
 
 ##### Connection Pool Metrics
 
@@ -541,19 +544,20 @@ Drivers SHOULD record all of the following metrics, or none of them. Each is der
 [Connection Monitoring and Pooling](../connection-monitoring-and-pooling/connection-monitoring-and-pooling.md)
 specification requires; drivers MAY compute them internally rather than through the public event API.
 
-| Metric                                  | Instrument, unit                                                                         | Derived from                                                                                                                                                        |
-| --------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `db.client.connection.count`            | UpDownCounter, `{connection}`, attribute `db.client.connection.state` = `idle` or `used` | `idle` +1 at `ConnectionReadyEvent`; `idle` to `used` at `ConnectionCheckedOutEvent`; `used` to `idle` at `ConnectionCheckedInEvent`; −1 at `ConnectionClosedEvent` |
-| `db.client.connection.limit`            | UpDownCounter, `{connection}`                                                            | `maxPoolSize` when non-zero                                                                                                                                         |
-| `db.client.connection.idle.min`         | UpDownCounter, `{connection}`                                                            | `minPoolSize` (MAY be omitted)                                                                                                                                      |
-| `db.client.connection.pending_requests` | UpDownCounter, `{request}`                                                               | +1 at `ConnectionCheckOutStartedEvent`; −1 at `ConnectionCheckedOutEvent` or `ConnectionCheckOutFailedEvent`                                                        |
-| `db.client.connection.timeouts`         | Counter, `{timeout}`                                                                     | `ConnectionCheckOutFailedEvent` with reason `timeout`                                                                                                               |
-| `db.client.connection.create_time`      | Histogram, `s`                                                                           | `ConnectionCreatedEvent` to `ConnectionReadyEvent`                                                                                                                  |
-| `db.client.connection.wait_time`        | Histogram, `s`                                                                           | `ConnectionCheckOutStartedEvent` to `ConnectionCheckedOutEvent`; successful checkouts only                                                                          |
-| `db.client.connection.use_time`         | Histogram, `s`                                                                           | `ConnectionCheckedOutEvent` to `ConnectionCheckedInEvent`                                                                                                           |
+| Metric                                  | Instrument, unit                                                                         | Derived from                                                                                                                                                                                                                                                       |
+| --------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `db.client.connection.count`            | UpDownCounter, `{connection}`, attribute `db.client.connection.state` = `idle` or `used` | `idle` +1 at `ConnectionReadyEvent`; `idle` to `used` at `ConnectionCheckedOutEvent`; `used` to `idle` at `ConnectionCheckedInEvent`; −1 from the connection's current state at `ConnectionClosedEvent`, only for a connection that emitted `ConnectionReadyEvent` |
+| `db.client.connection.limit`            | UpDownCounter, `{connection}`                                                            | `maxPoolSize` when non-zero                                                                                                                                                                                                                                        |
+| `db.client.connection.idle.min`         | UpDownCounter, `{connection}`                                                            | `minPoolSize` (MAY be omitted)                                                                                                                                                                                                                                     |
+| `db.client.connection.pending_requests` | UpDownCounter, `{request}`                                                               | +1 at `ConnectionCheckOutStartedEvent`; −1 at `ConnectionCheckedOutEvent` or `ConnectionCheckOutFailedEvent`                                                                                                                                                       |
+| `db.client.connection.timeouts`         | Counter, `{timeout}`                                                                     | `ConnectionCheckOutFailedEvent` with reason `timeout`                                                                                                                                                                                                              |
+| `db.client.connection.create_time`      | Histogram, `s`                                                                           | `ConnectionCreatedEvent` to `ConnectionReadyEvent`                                                                                                                                                                                                                 |
+| `db.client.connection.wait_time`        | Histogram, `s`                                                                           | `ConnectionCheckOutStartedEvent` to `ConnectionCheckedOutEvent`; successful checkouts only                                                                                                                                                                         |
+| `db.client.connection.use_time`         | Histogram, `s`                                                                           | `ConnectionCheckedOutEvent` to `ConnectionCheckedInEvent`                                                                                                                                                                                                          |
 
 `db.client.connection.idle.max` is not recorded: MongoDB bounds idle connections by time (`maxIdleTimeMS`), not by
-count.
+count. For the three histograms, drivers SHOULD pass the same bucket boundaries advisory as for
+`db.client.operation.duration`; SDK default boundaries are designed for millisecond values.
 
 Every pool metric carries these attributes:
 
@@ -568,11 +572,14 @@ Every pool metric carries these attributes:
 The pool name is the semantic conventions' own fallback for a pool that has no name and no namespace; pools of different
 clients that target the same server are told apart by `db.mongodb.client.name`.
 
-Increments and decrements of an UpDownCounter MUST use identical attributes. When a pool is cleared or closed, drivers
-MUST decrement `db.client.connection.count` for every connection still counted and bring
-`db.client.connection.pending_requests` to zero. When a `MongoClient` is closed, drivers MUST additionally unregister
-every [observable instrument](#observable-instrument) callback they registered for it, so that no series keeps reporting
-a stale value.
+Increments and decrements of an UpDownCounter MUST use identical attributes, and each connection and each checkout
+request MUST be counted and uncounted exactly once. Because the Connection Monitoring and Pooling specification closes
+every connection of a cleared or closed pool, including in-use connections when they are checked in, and fails every
+waiting request, the event mapping above returns `db.client.connection.count` and
+`db.client.connection.pending_requests` to zero without additional adjustment. When a `MongoClient` is closed, drivers
+MUST decrement `db.client.connection.limit` and `db.client.connection.idle.min` by the amounts they added, and MUST
+unregister every [observable instrument](#observable-instrument) callback they registered for it, so that no series
+keeps reporting a stale value. The same applies to a pool closed because its server left the topology.
 
 Drivers MAY expose `db.client.connection.count`, `db.client.connection.limit`, `db.client.connection.idle.min` and
 `db.client.connection.pending_requests` through observable instruments backed by the pool's existing counters, from a
@@ -594,19 +601,22 @@ records a measurement, in the same way that
 | `db.client.connection.wait_time`, `db.client.connection.timeouts`                                                                                                                                         | The operation span; checkout happens inside it  |
 | `db.client.connection.use_time`, `db.client.connection.create_time`, `db.client.connection.count`, `db.client.connection.limit`, `db.client.connection.idle.min`, `db.client.connection.pending_requests` | None; recorded wherever they occur, or observed |
 
-When tracing and metrics are both enabled, drivers MUST record each measurement that has a covering span while that span
-is the current span. In asynchronous code the driver MUST make the covering span current on whichever thread or callback
-records the measurement. Where the metrics API takes an explicit context on the `record` call instead of reading an
-ambient one, the driver MUST pass the context that carries the covering span; when tracing is disabled it MUST pass the
-context it has and still record.
+When tracing and metrics are both enabled, drivers MUST record each measurement that has a covering span with a valid
+context (see [Implementation Guidelines](#implementation-guidelines)) while that span is the current span. In
+asynchronous code the driver MUST make the covering span current on whichever thread or callback records the
+measurement. Where the metrics API takes an explicit context on the `record` call instead of reading an ambient one, the
+driver MUST pass the context that carries the covering span; when tracing is disabled, or no covering span exists, it
+MUST pass the context it received from the application, or an empty context if it has none, and MUST NOT skip the
+`record` call.
 
 This section does not change span timing, and does not require a span to be made current for measurements that have no
 covering span.
 
 Drivers MUST NOT read, construct or attach exemplars themselves, and MUST NOT configure exemplar filters or reservoirs.
-With tracing disabled, or when the current span is not sampled, the SDK records the measurement without an exemplar;
-this is the OpenTelemetry default (`TraceBased` exemplar filter) and not a driver defect. Observable instruments never
-carry exemplars. When the server joins the trace (see
+When the current span is not sampled, the SDK records the measurement without an exemplar; this is the OpenTelemetry
+default (`TraceBased` exemplar filter) and not a driver defect. With tracing disabled the measurement carries no
+exemplar pointing at a driver span; it may carry one pointing at an application span that is current. Observable
+instruments never carry exemplars. When the server joins the trace (see
 [Propagating Trace Context to the Server](#propagating-trace-context-to-the-server)), an exemplar on
 `db.client.operation.duration` leads to a trace that also contains the server's span for that command.
 

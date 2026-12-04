@@ -353,15 +353,19 @@ tests through both. "Metrics enabled" means the `metrics.enabled` client option 
 5. Configure a `failCommand` fail point for `find` with error code `91` (`ShutdownInProgress`) once, perform a `find`
     with retryable reads enabled, and assert two `find` data points were recorded: one with `error.type` = `91` and one
     without `error.type`.
-6. Assert every value recorded is within 10% of the `duration` reported by the corresponding `CommandSucceededEvent` or
-    `CommandFailedEvent`, converted to seconds.
+6. Assert every value recorded differs from the `duration` reported by the corresponding `CommandSucceededEvent` or
+    `CommandFailedEvent`, converted to seconds, by at most 10% or 1 ms, whichever is larger.
 
 *Test 17: Commands without a command span are not measured*
 
 1. Create a `MongoClient` with metrics enabled against a server that requires authentication, and perform one
     `insertOne`.
 2. Assert that no `db.client.operation.duration` data point has `db.operation.name` equal to `hello`, `isMaster`,
-    `saslStart`, `saslContinue` or `authenticate`, after waiting for at least one heartbeat.
+    `saslStart`, `saslContinue` or `authenticate`, after waiting for at least one heartbeat. Skip the authentication
+    names when the test environment has no authentication enabled.
+3. Assert that exactly one `db.client.operation.duration` data point exists for `insert`.
+4. Run `createUser` through the database `runCommand` API (then `dropUser`), and assert that no data point has
+    `db.operation.name` = `createUser`.
 
 *Test 18: Connection pool metrics*
 
@@ -376,10 +380,13 @@ Applies to drivers that record the connection pool metrics.
     `server.port`.
 3. Check out the only connection (for example by blocking an operation with a `failCommand` `blockConnection` fail point
     on a second thread, or through the driver's internal pool API), then attempt a second operation with
-    `waitQueueTimeoutMS=100`. Assert it fails, that `db.client.connection.timeouts` reports `1`, and that during the
-    wait `db.client.connection.pending_requests` reported `1`.
-4. Clear the pool (for example with a `failCommand` returning error code `91` on an `insert`, which triggers a pool
-    clear on a non-load-balanced topology) and assert `db.client.connection.count` returns to `0` for both states.
+    `timeoutMS=100` (or `waitQueueTimeoutMS=100` where the driver supports it and not `timeoutMS`). Assert it fails
+    with a checkout timeout, that `db.client.connection.timeouts` reports `1`, and that during the wait
+    `db.client.connection.pending_requests` reported `1`.
+4. Clear the pool by performing an `insertOne` with `retryWrites=false` that a `failCommand` fail point fails once with
+    error code `91` (a "node is shutting down" error, which clears the pool on a non-load-balanced topology). Wait for
+    the `ConnectionClosedEvent` of the stale connection, then assert `db.client.connection.count` reports `0` for both
+    states.
 
 *Test 19: Exemplars on recorded measurements*
 
@@ -390,8 +397,12 @@ under test MAY skip this test and MUST say so in their test suite.
 2. Start an application span, perform an `insertOne` inside it, and record the `insert` command span.
 3. Assert that the `db.client.operation.duration` data point for `insert` has an exemplar whose trace id equals the
     command span's trace id and whose span id equals the command span's span id.
-4. Create a `MongoClient` with metrics enabled and tracing disabled, perform an `insertOne`, and assert the resulting
-    data point has no exemplar.
+4. Configure a `failCommand` fail point for `find` with error code `91` once and perform a `find` inside the application
+    span with retryable reads enabled. Assert that the `find` data point with `error.type` = `91` has an exemplar whose
+    span id is the first `find` command span's id, and that the `find` data point without `error.type` has an exemplar
+    whose span id is the retry's command span id.
+5. Using a new MeterProvider with a fresh in-memory reader, outside any application span, create a `MongoClient` with
+    metrics enabled and tracing disabled, perform an `insertOne`, and assert the `insert` data point has no exemplar.
 
 *Test 20: Metrics and tracing are independent*
 
@@ -419,8 +430,9 @@ under test MAY skip this test and MUST say so in their test suite.
 
 Applies to drivers that record the connection pool metrics.
 
-1. Create a `MongoClient` with metrics enabled, perform an `insertOne`, and, while a connection is checked out (for
-    example a cursor left open with `batchSize=1` on a collection with two documents), close the client.
-2. Force a collection cycle and assert that `db.client.connection.count` reports `0` for both states and
-    `db.client.connection.pending_requests` reports `0` for that client's series, and that no observable callback
-    registered by the client is still invoked on later collection cycles.
+1. Create a `MongoClient` with metrics enabled. On a second thread, perform an `insertOne` that a `failCommand` fail
+    point (set through a separate client) blocks with `blockConnection: true, blockTimeMS: 500`. While it is blocked,
+    close the client and wait for the blocked operation to finish.
+2. Force a collection cycle and assert that `db.client.connection.count` reports `0` for both `idle` and `used`, that
+    `db.client.connection.pending_requests` reports `0`, and that `db.client.connection.limit` reports `0` for that
+    client's series, and that no observable callback registered by the client is invoked on later collection cycles.
