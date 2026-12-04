@@ -612,7 +612,13 @@ carry exemplars. When the server joins the trace (see
 
 ##### Cardinality
 
-See [Performance Implications](#performance-implications).
+Every distinct combination of attribute values is a separate time series that the application's backend stores forever.
+Metric attributes defined in this specification are bounded by design: command names, database and collection names,
+server addresses, error types and the client name. Identifiers that grow with traffic (cursor ids, connection ids,
+session identifiers, transaction numbers, query text) MUST NOT be metric attributes. The one user-controlled command
+name is the first key of a `runCommand` document; it is bounded in practice. Applications with very many collections or
+databases can drop `db.collection.name` or `db.namespace` with an SDK View; OpenTelemetry SDKs also apply a default
+limit of 2000 series per metric and route the excess to a series marked `otel.metric.overflow=true`.
 
 #### Propagating Trace Context to the Server
 
@@ -803,15 +809,16 @@ disable tracing.
 Drivers MUST take care to avoid exposing sensitive information (e.g. authentication credentials) in traces. Drivers
 SHOULD follow the
 [Security](https://github.com/mongodb/specifications/blob/master/source/command-logging-and-monitoring/command-logging-and-monitoring.md#security)
-guidance of the Command Logging and Monitoring spec.
+guidance of the Command Logging and Monitoring spec. The same applies to metrics: sensitive commands produce no
+measurement, and no metric attribute may carry command content.
 
 ## Performance Implications
 
 Drivers MUST measure the performance impact of their OpenTelemetry implementations as described in
 [Benchmarking](#benchmarking), and SHOULD follow the [Implementation Guidelines](#implementation-guidelines). This
 specification sets no numeric limit: the cost depends on the language runtime, the host and the workload. In this
-section, "SDK" means the tracer implementation a host application installs; where tracing is built into the runtime, it
-means the component that subscribes to and records the runtime's spans.
+section, "SDK" means the tracer or meter implementation a host application installs; where tracing is built into the
+runtime, it means the component that subscribes to and records the runtime's spans.
 
 ### Implementation Guidelines
 
@@ -853,22 +860,42 @@ Drivers SHOULD compute values that do not change during the life of an object on
 attributes for the life of a connection, operation names per operation type, the formatted session id per server
 session. Such caches MUST be safe for concurrent use.
 
+For metrics, drivers SHOULD additionally:
+
+1. Create instruments once per Meter and retain them (see [Instrumenting Metrics](#instrumenting-metrics)). Creating or
+    looking up an instrument per command or per checkout costs a registry lookup on every call and, in some SDKs, a
+    duplicate-registration warning.
+2. Build the per-command attribute set once and hand it to both the command span and the `db.client.operation.duration`
+    measurement; the two differ only in the attributes the metric omits. Cache per-connection and per-pool attribute
+    sets for the life of the connection or pool.
+3. Treat histograms as the expensive instrument. Recording into a histogram typically takes a lock or a compare-and-swap
+    loop in the SDK. This specification defines four histograms; drivers SHOULD NOT add more on the command path, and
+    SHOULD record after the reply has been handed to the caller's continuation where the architecture allows.
+4. Keep [observable instrument](#observable-instrument) callbacks to reads of atomic counters, from one batch callback
+    where the API offers one.
+
 ### Benchmarking
 
 Drivers MUST benchmark the following configurations, and record the overhead of each relative to the baseline as a
 metric of its own. The benchmark harness, not the driver, installs and configures the SDK and its sampler for the SDK
 configurations. No configuration has an active parent span, so that `api-only` produces no valid span in any driver.
 
-| Configuration | Tracing setup                                                                                     |
-| :------------ | :------------------------------------------------------------------------------------------------ |
-| `off`         | tracing disabled; the baseline                                                                    |
-| `api-only`    | tracing enabled; no SDK, so every tracing call is a no-op                                         |
-| `sdk-ratio`   | tracing enabled; SDK installed; `TraceIdRatioBased` sampler with a representative ratio (e.g. 1%) |
-| `sdk-always`  | tracing enabled; SDK installed; every span sampled                                                |
+| Configuration        | Tracing setup                                                                                       |
+| :------------------- | :-------------------------------------------------------------------------------------------------- |
+| `off`                | tracing disabled; the baseline                                                                      |
+| `api-only`           | tracing enabled; no SDK, so every tracing call is a no-op                                           |
+| `sdk-ratio`          | tracing enabled; SDK installed; `TraceIdRatioBased` sampler with a representative ratio (e.g. 1%)   |
+| `sdk-always`         | tracing enabled; SDK installed; every span sampled                                                  |
+| `metrics-api-only`   | metrics enabled; tracing disabled; no SDK, so every metrics call is a no-op                         |
+| `metrics-sdk`        | metrics enabled; tracing disabled; SDK installed with an in-memory reader and no exporter           |
+| `sdk-always-metrics` | as `sdk-always`, with metrics also enabled; shows the cost of exemplars on top of spans and metrics |
 
 The differences between consecutive configurations are meaningful: `off` → `api-only` is the cost of the driver's own
 code, which drivers control, and `api-only` → `sdk-ratio` → `sdk-always` adds the cost of the SDK and of recording. If
 `sdk-ratio` costs nearly as much as `sdk-always`, attribute building is not gated on the sampling decision.
+
+`off` → `metrics-api-only` → `metrics-sdk` isolates the cost of metrics alone, and `sdk-always` → `sdk-always-metrics`
+the cost of recording measurements inside sampled spans.
 
 Additionally, when a driver first releases OpenTelemetry support, it SHOULD compare its default configuration (normally
 `off`) once against the commit before OpenTelemetry support was added, and record the overhead it measures.
