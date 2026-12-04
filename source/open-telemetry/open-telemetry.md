@@ -477,6 +477,72 @@ on failures.
 recognize for it. `exception.type` (see the exception attributes above) is not part of that convention, even though
 drivers also add it to the span. For a non-server error, `error.type` carries the same value as `exception.type`.
 
+#### Instrumenting Metrics
+
+When metrics are enabled, drivers MUST record the metric defined in
+[db.client.operation.duration](#dbclientoperationduration) and SHOULD record the metrics defined in
+[Connection Pool Metrics](#connection-pool-metrics). Names, instrument kinds, units and attributes follow the
+[OpenTelemetry Semantic Conventions for Database Client Metrics](https://opentelemetry.io/docs/specs/semconv/database/database-metrics/)
+version 1.45.0; a later rename is adopted only through an amendment of this specification.
+
+Instruments MUST be created once per Meter, when the `MongoClient` or its metrics component is initialised, and retained
+for the client's lifetime. Several `MongoClient` instances that share a Meter share its instruments; their series are
+distinguished by [db.mongodb.client.name](#dbmongodbclientname). Drivers MUST NOT encode a client identity into a metric
+name or create a separate instrumentation scope per client. A failure to create an instrument or to register a callback
+MUST be reported through the metrics API's error handler and MUST NOT fail client construction or any operation.
+
+When metrics are disabled, drivers MUST NOT build metric attributes or record measurements.
+
+##### db.client.operation.duration
+
+A Histogram with unit `s` and a floating point value. Drivers SHOULD pass the bucket boundaries advisory
+`[0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10]` where the API supports advisory parameters.
+
+Drivers MUST record one measurement for every command that receives a command span under
+[Instrumenting Server Commands](#instrumenting-server-commands), whether or not tracing is enabled: every server command
+sent as a result of a public API call, except sensitive commands. Each retry is a separate measurement. Commands that
+receive no command span, such as handshake, authentication and monitoring commands, MUST NOT be measured.
+
+The value is the `duration` that the
+[Command Logging and Monitoring](../command-logging-and-monitoring/command-logging-and-monitoring.md) specification
+defines on `CommandSucceededEvent` and `CommandFailedEvent`, converted to seconds. It therefore covers the interval the
+command span covers.
+
+Attributes, with the same values the command span of that attempt carries:
+
+| Attribute                 | Type     | Description                                                          | Requirement                   |
+| ------------------------- | -------- | -------------------------------------------------------------------- | ----------------------------- |
+| `db.system.name`          | `string` | MUST be `mongodb`                                                    | Required                      |
+| `db.operation.name`       | `string` | The command name; the value of `db.command.name` on the command span | Required                      |
+| `db.namespace`            | `string` | The database name                                                    | Required                      |
+| `db.collection.name`      | `string` | Same rule as for command spans                                       | Required if applicable        |
+| `server.address`          | `string` | Name or IP address of the server the command was sent to             | Required                      |
+| `server.port`             | `int64`  | Port of the server the command was sent to                           | Required                      |
+| `db.response.status_code` | `string` | Same rule as for command spans                                       | Required if an error happens  |
+| `error.type`              | `string` | Same rule as for command spans                                       | Required if the command fails |
+| `db.mongodb.client.name`  | `string` | See [db.mongodb.client.name](#dbmongodbclientname)                   | Required if `appName` is set  |
+
+Drivers MUST NOT add any other attribute. In particular, `db.query.summary`, `db.query.text`, `network.peer.address`,
+`network.peer.port`, `db.mongodb.cursor_id`, `db.mongodb.server_connection_id`, `db.mongodb.driver_connection_id`,
+session identifiers and transaction numbers MUST NOT be metric attributes. See [Cardinality](#cardinality) for the
+reason.
+
+##### db.mongodb.client.name
+
+The value of the `appName` configured on the `MongoClient`, the same string the
+[handshake](../mongodb-handshake/handshake.md) sends. Drivers MUST add it to every metric defined in this specification
+when `appName` is set, and MUST omit it otherwise. Several `MongoClient` instances in one process that share a Meter and
+have no `appName` produce merged series; applications that run more than one client against the same servers are
+expected to set a distinct `appName` on each.
+
+##### Connection Pool Metrics
+
+Defined below.
+
+##### Cardinality
+
+See [Performance Implications](#performance-implications).
+
 #### Propagating Trace Context to the Server
 
 Drivers MUST propagate the trace context of the **command span** to servers that support it, so that server-generated
