@@ -943,6 +943,12 @@ In the case of CSFLE, the query might already have BSON binary values (with the 
 is sent along for tracing, which can also be considered a form of parameterization. In that case, a driver could easily
 replace those binary values with placeholders (assuming the encrypted blobs are irrelevant for logging).
 
+### Metrics
+
+- Move the metric prose tests into the unified test format once it has a metric expectation schema.
+- `db.client.response.returned_rows`, once per-batch document accounting for cursors is settled.
+- Promote the connection pool metrics from SHOULD to MUST when the semantic conventions mark them stable.
+
 ## Design Rationale
 
 ### No URI options
@@ -996,7 +1002,67 @@ The unified test runner cannot observe which span was current when a message was
 express "drivers with [driver-managed log output](#driver-managed-log-output)". A unified test skipped by half the
 drivers would read as non-compliance. Prose tests describe both checks once and let each driver run what applies.
 
+### One duration measurement per command attempt
+
+The semantic conventions define `db.client.operation.duration` so that its value matches the duration of the database
+span it accompanies, and their MongoDB example uses the command name as `db.operation.name`. The command span is that
+span. Measuring the driver operation instead would fold server selection, checkout and retries into one number that no
+server-side metric can be compared with. Retries appear as additional samples, which is what an operator alerting on a
+high percentile wants to see.
+
+### Actual server in `server.address` on metrics
+
+The semantic conventions describe `server.address` on client metrics as the configured target. For a replica set the
+value of the metric is per-node latency, the cardinality is bounded by topology size, and the command span already
+carries the same value, so the two signals stay joinable.
+
+### No `db.query.summary` on metrics
+
+The summary embeds collection names and multiplies series. The command span carries it for the cases where it matters.
+
+### Metrics enabled independently of tracing
+
+Metrics are cheap, unsampled and normally always on; traces are sampled and often switched off to save backend cost.
+Coupling the two would force applications that want only latency histograms to pay for spans, or lose histograms when
+they turn tracing off. The existing tracing variable keeps its meaning so that no shipped driver changes behavior.
+
+### Metrics disabled by default
+
+Some database clients in other ecosystems emit metrics by default, gated only on an SDK listener being present. This
+specification forbids detecting the SDK, tracing is disabled by default, and a silent default change would double-count
+for applications that already collect driver metrics through an ecosystem framework.
+
+### Client identity through `appName`
+
+Instruments are shared per Meter, so several `MongoClient` instances in one process are told apart by an attribute.
+Other clients use a random per-instance id, an application name, or an address string; the semantic conventions have an
+open issue on the question. `appName` is stable across restarts, chosen by the user, already configured for the
+handshake, and produces series a dashboard can name. Folding it into the pool name would leave
+`db.client.operation.duration` without client identity.
+
+### Exemplars by span scope rather than by hand
+
+Every OpenTelemetry SDK attaches exemplars by reading the current sampled span when a measurement is recorded. As with
+log correlation, the driver's job is to make the right span current; constructing exemplars in the driver would
+duplicate the SDK and would not work without it.
+
+### No first-response latency and no per-connection attributes
+
+Some clients record both time to first response and time to completion per command; MongoDB returns one reply per
+command, so only completion is recorded. Some clients offer per-connection granularity behind a default-off switch with
+a cardinality warning; this specification keeps connection identifiers out of metric attributes altogether.
+
+### Prose tests for metrics
+
+The unified test runner has no metric expectations and cannot observe which span is current when a measurement is
+recorded.
+
 ## Changelog
+
+- 2026-MM-DD: Added the Instrumenting Metrics section: drivers record `db.client.operation.duration` per command attempt
+    and SHOULD record the connection pool metrics, under an enablement switch independent of tracing, with
+    `db.mongodb.client.name` identifying the client, and record each measurement while its covering span is current so
+    that SDK exemplars link metrics to traces (DRIVERS-3767).
 
 - 2026-11-12: Added the Correlating Log Messages with Traces section: covered log messages MUST be emitted while their
     covering span is current, and drivers with driver-managed log output SHOULD add the trace context fields defined in
