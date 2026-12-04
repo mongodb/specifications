@@ -537,7 +537,48 @@ expected to set a distinct `appName` on each.
 
 ##### Connection Pool Metrics
 
-Defined below.
+Drivers SHOULD record all of the following metrics, or none of them. Each is derived from events the
+[Connection Monitoring and Pooling](../connection-monitoring-and-pooling/connection-monitoring-and-pooling.md)
+specification requires; drivers MAY compute them internally rather than through the public event API.
+
+| Metric                                  | Instrument, unit                                                                         | Derived from                                                                                                                                                        |
+| --------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `db.client.connection.count`            | UpDownCounter, `{connection}`, attribute `db.client.connection.state` = `idle` or `used` | `idle` +1 at `ConnectionReadyEvent`; `idle` to `used` at `ConnectionCheckedOutEvent`; `used` to `idle` at `ConnectionCheckedInEvent`; −1 at `ConnectionClosedEvent` |
+| `db.client.connection.limit`            | UpDownCounter, `{connection}`                                                            | `maxPoolSize` when non-zero                                                                                                                                         |
+| `db.client.connection.idle.min`         | UpDownCounter, `{connection}`                                                            | `minPoolSize` (MAY be omitted)                                                                                                                                      |
+| `db.client.connection.pending_requests` | UpDownCounter, `{request}`                                                               | +1 at `ConnectionCheckOutStartedEvent`; −1 at `ConnectionCheckedOutEvent` or `ConnectionCheckOutFailedEvent`                                                        |
+| `db.client.connection.timeouts`         | Counter, `{timeout}`                                                                     | `ConnectionCheckOutFailedEvent` with reason `timeout`                                                                                                               |
+| `db.client.connection.create_time`      | Histogram, `s`                                                                           | `ConnectionCreatedEvent` to `ConnectionReadyEvent`                                                                                                                  |
+| `db.client.connection.wait_time`        | Histogram, `s`                                                                           | `ConnectionCheckOutStartedEvent` to `ConnectionCheckedOutEvent`; successful checkouts only                                                                          |
+| `db.client.connection.use_time`         | Histogram, `s`                                                                           | `ConnectionCheckedOutEvent` to `ConnectionCheckedInEvent`                                                                                                           |
+
+`db.client.connection.idle.max` is not recorded: MongoDB bounds idle connections by time (`maxIdleTimeMS`), not by
+count.
+
+Every pool metric carries these attributes:
+
+| Attribute                        | Type     | Description                                                                      | Requirement                  |
+| -------------------------------- | -------- | -------------------------------------------------------------------------------- | ---------------------------- |
+| `db.client.connection.pool.name` | `string` | `host:port` of the pool's server; an IPv6 address is enclosed in square brackets | Required                     |
+| `db.system.name`                 | `string` | MUST be `mongodb`                                                                | Required                     |
+| `server.address`                 | `string` | Name or IP address of the pool's server                                          | Required                     |
+| `server.port`                    | `int64`  | Port of the pool's server                                                        | Required                     |
+| `db.mongodb.client.name`         | `string` | See [db.mongodb.client.name](#dbmongodbclientname)                               | Required if `appName` is set |
+
+The pool name is the semantic conventions' own fallback for a pool that has no name and no namespace; pools of different
+clients that target the same server are told apart by `db.mongodb.client.name`.
+
+Increments and decrements of an UpDownCounter MUST use identical attributes. When a pool is cleared or closed, drivers
+MUST decrement `db.client.connection.count` for every connection still counted and bring
+`db.client.connection.pending_requests` to zero. When a `MongoClient` is closed, drivers MUST additionally unregister
+every [observable instrument](#observable-instrument) callback they registered for it, so that no series keeps reporting
+a stale value.
+
+Drivers MAY expose `db.client.connection.count`, `db.client.connection.limit`, `db.client.connection.idle.min` and
+`db.client.connection.pending_requests` through observable instruments backed by the pool's existing counters, from a
+single batch callback where the API offers one. Such a callback runs on the SDK's collection thread and MUST only read
+atomic counters or snapshots; it MUST NOT take the pool's lock or walk its connection list. The four histograms are
+always [recorded measurements](#recorded-measurement).
 
 ##### Cardinality
 
