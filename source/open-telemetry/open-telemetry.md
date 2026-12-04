@@ -117,25 +117,30 @@ instrumentation framework of their ecosystem, and MUST NOT depend on the OpenTel
 
 #### Enabling, Disabling, and Configuring OpenTelemetry
 
-OpenTelemetry SHOULD be disabled by default.
+OpenTelemetry SHOULD be disabled by default. Tracing and metrics are enabled independently of each other: every switch
+below exists once for tracing and once for metrics, and neither signal's switch affects the other. Exemplars (see
+[Recording Measurements Within the Span Scope](#recording-measurements-within-the-span-scope)) appear only when both are
+enabled.
 
 Drivers SHOULD support configuring OpenTelemetry on multiple levels.
 
 - **MongoClient Level**: Drivers SHOULD provide a configuration option for `MongoClient`'s Configuration/Settings that
-    enables or disables tracing for operations and commands executed with this client. This option MUST override
-    settings on higher levels. This configuration can be implemented with a `MongoClient` option. See
-    [Client Options](#client-options) section below.
+    enables or disables tracing, and a second option that enables or disables metrics, for operations and commands
+    executed with this client. This option MUST override settings on higher levels. This configuration can be
+    implemented with a `MongoClient` option. See [Client Options](#client-options) section below.
 - **Driver Level**: Drivers SHOULD provide a global setting that enables or disables OpenTelemetry for all `MongoClient`
     instances (excluding those that explicitly override the setting). This configuration SHOULD be implemented with an
-    environment variable `OTEL_#{LANG}_INSTRUMENTATION_MONGODB_ENABLED`. Drivers MAY provide other means to globally
+    environment variable `OTEL_#{LANG}_INSTRUMENTATION_MONGODB_ENABLED` for tracing and
+    `OTEL_#{LANG}_INSTRUMENTATION_MONGODB_METRICS_ENABLED` for metrics. Drivers MAY provide other means to globally
     disable OpenTelemetry that are more suitable for their language ecosystem. This option MUST override settings on the
     higher level.
 - **Host Application Level**: If the host application enables OpenTelemetry for all available instrumentations, and a
-    driver can detect this, OpenTelemetry SHOULD be enabled in the driver.
+    driver can detect this, both tracing and metrics SHOULD be enabled in the driver.
 
 Drivers MUST NOT try to detect whether the OpenTelemetry SDK library is available, and enable tracing based on this.
 Drivers MUST NOT add means that configure OpenTelemetry SDK (e.g., setting a specific exporter). Drivers MUST NOT add
-means that configure OpenTelemetry on the host application level (e.g., setting a specific sampler).
+means that configure OpenTelemetry on the host application level (e.g., setting a specific sampler). For metrics this
+includes metric readers, exporters, views, exemplar filters and exemplar reservoirs.
 
 <span id="client-options"></span>
 
@@ -150,6 +155,15 @@ dictionary SHOULD contain at least the following options:
 - `query_text_max_length`: An integer that sets the maximum length of the `db.query.text` attribute of command spans.
     Default is `0` (i.e., do not add the attribute).
 
+Drivers SHOULD add a second dictionary named `metrics`, containing at least:
+
+- `enabled`: A boolean that enables or disables metrics for this `MongoClient` instance. Default is `false` (i.e., use
+    the driver-level setting).
+
+Drivers SHOULD also accept, in `MongoClient` options and where the language's OpenTelemetry API supports injection, the
+MeterProvider (or the API's container object that supplies one) the driver obtains its Meter from. When none is
+supplied, drivers MUST use the API's global provider. The same applies to the TracerProvider.
+
 #### Environment Variables for configuring OpenTelemetry
 
 Drivers SHOULD support configuration of OpenTelemetry on the driver level via at least the following environment
@@ -158,10 +172,13 @@ variables:
 - `OTEL_#{LANG}_INSTRUMENTATION_MONGODB_ENABLED`: enables OpenTelemetry when set to `1`, `true`, `yes`.
 - `OTEL_#{LANG}_INSTRUMENTATION_MONGODB_QUERY_TEXT_MAX_LENGTH`: An integer that sets the maximum length of the
     `db.query.text` attribute of command spans. Default is `0` (i.e., do not add the attribute).
+- `OTEL_#{LANG}_INSTRUMENTATION_MONGODB_METRICS_ENABLED`: enables metrics when set to `1`, `true`, `yes`. Independent of
+    `OTEL_#{LANG}_INSTRUMENTATION_MONGODB_ENABLED`, which enables tracing only.
 
-#### Tracer Attributes
+#### Tracer and Meter Attributes
 
-If a driver creates a Tracer using OpenTelemetry API, drivers MUST use the following attributes:
+If a driver creates a Tracer or a Meter using OpenTelemetry API, drivers MUST use the following attributes for both, so
+that both signals share one instrumentation scope:
 
 - `name`: A string that identifies the driver. It can be the name of a driver's component (e.g., "mongo", "PyMongo") or
     a package name (e.g., "com.mongo.Driver"). Drivers SHOULD select a name that is idiomatic for their language and
@@ -169,6 +186,8 @@ If a driver creates a Tracer using OpenTelemetry API, drivers MUST use the follo
 - `version`: A string that represents internal driver version. The version formatting is not defined; drivers SHOULD
     apply the same formatting as the use for `client.driver.version` attribute of the
     [handshake](https://github.com/mongodb/specifications/blob/master/source/mongodb-handshake/handshake.md#clientdriverversion).
+- `schema_url` (where the API supports it): the schema URL of the OpenTelemetry semantic conventions version this
+    specification follows, currently `https://opentelemetry.io/schemas/1.45.0`.
 
 #### Instrumenting Driver Operations
 
