@@ -9,8 +9,8 @@ ______________________________________________________________________
 ## Abstract
 
 This specification defines requirements for drivers' OpenTelemetry integration and behavior. Drivers will trace database
-commands and driver operations with a pre-defined set of attributes when OpenTelemetry is enabled and configured in an
-application.
+commands and driver operations with a pre-defined set of attributes, and record a pre-defined set of client metrics,
+when OpenTelemetry is enabled and configured in an application.
 
 ## META
 
@@ -42,6 +42,36 @@ Spans encapsulate:
 - A list of links to other Spans
 - A list of timestamped Events
 - A Status
+
+**Meter**
+
+A Meter is the OpenTelemetry Metrics API object that creates instruments. Instruments are identified within a Meter by
+name, kind, unit and description; identical instruments created twice from one Meter feed one metric stream.
+
+<span id="exemplar"></span>
+
+**Exemplar**
+
+An Exemplar is a sample measurement that the OpenTelemetry SDK attaches to a metric data point. It carries the
+measurement's value and timestamp and, when a sampled span was current at the moment of recording, that span's trace id
+and span id. Exemplars are produced by the SDK; instrumentation never constructs them.
+
+<span id="recorded-measurement"></span>
+
+**Recorded measurement**
+
+A measurement the driver reports at the moment the event happens, through the instrument's `record` or `add` call, on
+whatever thread or callback that moment occurs. OpenTelemetry calls the instruments involved "synchronous instruments";
+this specification avoids that word because a recorded measurement in the completion callback of an asynchronous driver
+API is still a recorded measurement.
+
+<span id="observable-instrument"></span>
+
+**Observable instrument**
+
+An instrument whose value the SDK obtains by polling a callback the driver registered, at collection time, on the SDK's
+own thread. OpenTelemetry calls these "asynchronous instruments". No span is current when the callback runs, so
+observable instruments never carry exemplars.
 
 <span id="logging-through-a-framework"></span>
 
@@ -81,6 +111,9 @@ no-ops. OpenTelemetry SDK is an actual implementation of the API. If the SDK is 
 Drivers MAY add a dependency to the corresponding OpenTelemetry API. This is the recommended way for implementing
 OpenTelemetry in libraries. Alternatively, drivers can implement OpenTelemetry support using any suitable tools within
 the driver ecosystem. Drivers MUST NOT add a dependency to OpenTelemetry SDK.
+
+The same applies to metrics. Drivers MAY depend on the OpenTelemetry Metrics API, or implement metrics with any suitable
+instrumentation framework of their ecosystem, and MUST NOT depend on the OpenTelemetry SDK for metrics.
 
 #### Enabling, Disabling, and Configuring OpenTelemetry
 
