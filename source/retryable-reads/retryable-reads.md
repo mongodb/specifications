@@ -186,6 +186,8 @@ Drivers MUST only attempt to retry a read command if
 
 - retryable reads are enabled **and**
 - the previous attempt yields a retryable error
+- drivers that don't support an operation-level deadline MUST retry once
+- drivers that support an operation-level deadline do MAY retry until that deadline
 
 ##### 3. Deciding to allow retry, encountering the initial retryable error, and selecting a server
 
@@ -478,7 +480,7 @@ cursor because the server currently only allows forward iteration.
 It is worth noting that the "Cursors survive primary stepdown" feature avoids this issue in certain common
 circumstances, so that we may revisit this decision to disallow trying `getMore()` in the future.
 
-### Why are read operations only retried once by default?
+### Why are read operations only retried once?
 
 [Read operations are only retried once for the same reasons that writes are also only retried once.](../retryable-writes/retryable-writes.md#why-are-write-operations-only-retried-once-by-default)
 For convenience's sake, that reasoning has been adapted for reads and reproduced below:
@@ -525,7 +527,7 @@ any customers experiencing degraded performance can simply disable `retryableRea
 
 ## Changelog
 
-- 2026-11-26: Remove the Client Side Operations Timeout specification. Drivers make a single retry attempt again.
+- 2026-11-26: Remove the Client Side Operations Timeout specification.
 
 - 2026-06-17: Remove pre-4.2 version references.
 

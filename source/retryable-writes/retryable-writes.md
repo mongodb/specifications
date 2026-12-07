@@ -290,8 +290,8 @@ its topology according to the SDAM spec (see:
 [Error Handling](../server-discovery-and-monitoring/server-discovery-and-monitoring.md#error-handling)) and capture this
 original retryable error.
 
-Drivers MUST retry the operation once. Drivers that provide a per-operation timeout option MAY time out the operation
-earlier, when that timeout expires.
+Drivers that don't enforce an operation-level deadline MUST NOT retry more than once, and drivers that do MAY retry
+until that deadline.
 
 For the retry attempt, drivers MUST select a writable server. For sharded clusters, the server address on which the
 operation failed MUST be provided to the server selection mechanism as a member of the deprioritized server address
@@ -412,6 +412,13 @@ function executeRetryableWrite(command, session) {
       }
     }
 
+   /* Allow any retryable error from the second attempt to propagate to our
+   * caller, as it will be just as relevant (if not more relevant) than the
+   * original error. */
+    if (retrying) {
+      throw previousError;
+    }
+
     /*
      * We try to select a server that has not already failed by adding the
      * failed server to the list of deprioritized servers passed to selectServer.
@@ -436,13 +443,7 @@ function executeRetryableWrite(command, session) {
     if ( ! isRetryableWritesSupported(server)) {
       throw previousError;
     }
-
-    /* Allow any retryable error from the second attempt to propagate to our
-     * caller, as it will be just as relevant (if not more relevant) than the
-     * original error. */
-    if (retrying) {
-      throw previousError;
-    }
+    
     retrying = true;
   }
 }
@@ -551,7 +552,7 @@ would not require client or server sessions and could be implemented independent
 The errors `HostNotFound`, `HostUnreachable`, `NetworkTimeout`, `SocketException` may be returned from mongos during
 problems routing to a shard. These may be transient, or localized to that mongos.
 
-### Why are write operations only retried once by default?
+### Why are write operations only retried once?
 
 The spec concerns itself with retrying write operations that encounter a retryable error (i.e. no response due to
 network error or a response indicating that the node is no longer a primary). A retryable error may be classified as
@@ -657,7 +658,7 @@ retryWrites is not true would be inconsistent with the server and potentially co
 
 ## Changelog
 
-- 2026-11-26: Remove the Client Side Operations Timeout specification. Drivers make a single retry attempt again.
+- 2026-11-26: Remove the Client Side Operations Timeout specification.
 
 - 2026-06-17: Remove pre-4.2 version references;
 
