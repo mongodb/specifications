@@ -329,6 +329,20 @@ class AggregateOptions {
   let: Optional<Document>;
 
   /**
+   * Query settings to apply to this operation. Query settings can be used to add index hints, define operation
+   * rejection filters, and set other fields that control how the query is executed. These settings apply only to this
+   * operation and are not persisted on the cluster. If persistent query settings have been configured for the
+   * operation's query shape using the setQuerySettings command, the persistent settings take precedence on conflict.
+   *
+   * For a full list of supported fields, see the setQuerySettings command fields documentation:
+   * https://www.mongodb.com/docs/manual/reference/command/setquerysettings/#command-fields
+   *
+   * This option is sent only if the caller explicitly provides a value. The default is to not send a value.
+   * This option is only supported by MongoDB server versions 9.0+.
+   */
+  querySettings: Optional<Document>;
+
+  /**
    * This option MAY be implemented by drivers that need to grant access to underlying namespaces
    * for time-series collections. Drivers SHOULD NOT implement this option unless asked to do so.
 
@@ -395,6 +409,23 @@ class CountOptions {
    * and providing one will result in a server-side error.
    */
   comment: Optional<any>;
+
+  /**
+   * Query settings to apply to this operation. Query settings can be used to add index hints, define operation
+   * rejection filters, and set other fields that control how the query is executed. These settings apply only to this
+   * operation and are not persisted on the cluster. If persistent query settings have been configured for the
+   * operation's query shape using the setQuerySettings command, the persistent settings take precedence on conflict.
+   *
+   * For a full list of supported fields, see the setQuerySettings command fields documentation:
+   * https://www.mongodb.com/docs/manual/reference/command/setquerysettings/#command-fields
+   *
+   * This option is only supported by countDocuments. The count command does not support this option, and the server
+   * will return an error if it is specified for the deprecated count helper.
+   *
+   * This option is sent only if the caller explicitly provides a value. The default is to not send a value.
+   * This option is only supported by MongoDB server versions 9.0+.
+   */
+  querySettings: Optional<Document>;
 
   /**
    * This option MAY be implemented by drivers that need to grant access to underlying namespaces
@@ -495,6 +526,20 @@ class DistinctOptions {
    * @see https://www.mongodb.com/docs/manual/reference/command/find/
    */
   hint: Optional<(String | Document)>;
+
+  /**
+   * Query settings to apply to this operation. Query settings can be used to add index hints, define operation
+   * rejection filters, and set other fields that control how the query is executed. These settings apply only to this
+   * operation and are not persisted on the cluster. If persistent query settings have been configured for the
+   * operation's query shape using the setQuerySettings command, the persistent settings take precedence on conflict.
+   *
+   * For a full list of supported fields, see the setQuerySettings command fields documentation:
+   * https://www.mongodb.com/docs/manual/reference/command/setquerysettings/#command-fields
+   *
+   * This option is sent only if the caller explicitly provides a value. The default is to not send a value.
+   * This option is only supported by MongoDB server versions 9.0+.
+   */
+  querySettings: Optional<Document>;
 
   /**
    * This option MAY be implemented by drivers that need to grant access to underlying namespaces
@@ -775,6 +820,20 @@ class FindOptions {
    * @see https://www.mongodb.com/docs/manual/reference/command/find/
    */
   let: Optional<Document>;
+
+  /**
+   * Query settings to apply to this operation. Query settings can be used to add index hints, define operation
+   * rejection filters, and set other fields that control how the query is executed. These settings apply only to this
+   * operation and are not persisted on the cluster. If persistent query settings have been configured for the
+   * operation's query shape using the setQuerySettings command, the persistent settings take precedence on conflict.
+   *
+   * For a full list of supported fields, see the setQuerySettings command fields documentation:
+   * https://www.mongodb.com/docs/manual/reference/command/setquerysettings/#command-fields
+   *
+   * This option is sent only if the caller explicitly provides a value. The default is to not send a value.
+   * This option is only supported by MongoDB server versions 9.0+.
+   */
+  querySettings: Optional<Document>;
 
   /**
    * This option MAY be implemented by drivers that need to grant access to underlying namespaces
@@ -2628,6 +2687,8 @@ the Stable API, it was decided that this change was acceptable to make in minor 
 aforementioned allowance in the SemVer spec.
 
 ## Changelog
+
+- 2026-12-02: Add `querySettings` option to `find`, `findOne`, `distinct`, `aggregate`, and `countDocuments`.
 
 - 2026-08-17: Require an error for a period in a database name and for a NUL byte in database and collection names.
 
