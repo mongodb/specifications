@@ -9,8 +9,8 @@ ______________________________________________________________________
 ## Abstract
 
 This specification defines requirements for drivers' OpenTelemetry integration and behavior. Drivers will trace database
-commands and driver operations with a pre-defined set of attributes when OpenTelemetry is enabled and configured in an
-application.
+commands and driver operations with a pre-defined set of attributes, and record a pre-defined set of client metrics,
+when OpenTelemetry is enabled and configured in an application.
 
 ## META
 
@@ -42,6 +42,36 @@ Spans encapsulate:
 - A list of links to other Spans
 - A list of timestamped Events
 - A Status
+
+**Meter**
+
+A Meter is the OpenTelemetry Metrics API object that creates instruments. Instruments are identified within a Meter by
+name, kind, unit and description; identical instruments created twice from one Meter feed one metric stream.
+
+<span id="exemplar"></span>
+
+**Exemplar**
+
+An Exemplar is a sample measurement that the OpenTelemetry SDK attaches to a metric data point. It carries the
+measurement's value and timestamp and, when a sampled span was current at the moment of recording, that span's trace id
+and span id. Exemplars are produced by the SDK; instrumentation never constructs them.
+
+<span id="recorded-measurement"></span>
+
+**Recorded measurement**
+
+A measurement the driver reports at the moment the event happens, through the instrument's `record` or `add` call, on
+whatever thread or callback that moment occurs. OpenTelemetry calls the instruments involved "synchronous instruments";
+this specification avoids that word because a recorded measurement in the completion callback of an asynchronous driver
+API is still a recorded measurement.
+
+<span id="observable-instrument"></span>
+
+**Observable instrument**
+
+An instrument whose value the SDK obtains by polling a callback the driver registered, at collection time, on the SDK's
+own thread. OpenTelemetry calls these "asynchronous instruments". No span is current when the callback runs, so
+observable instruments never carry exemplars.
 
 <span id="logging-through-a-framework"></span>
 
@@ -82,53 +112,73 @@ Drivers MAY add a dependency to the corresponding OpenTelemetry API. This is the
 OpenTelemetry in libraries. Alternatively, drivers can implement OpenTelemetry support using any suitable tools within
 the driver ecosystem. Drivers MUST NOT add a dependency to OpenTelemetry SDK.
 
+The same applies to metrics. Drivers MAY depend on the OpenTelemetry Metrics API, or implement metrics with any suitable
+instrumentation framework of their ecosystem, and MUST NOT depend on the OpenTelemetry SDK for metrics.
+
 #### Enabling, Disabling, and Configuring OpenTelemetry
 
-OpenTelemetry SHOULD be disabled by default.
+OpenTelemetry SHOULD be disabled by default. Tracing and metrics are enabled independently of each other: every switch
+below exists once for tracing and once for metrics, and neither signal's switch affects the other. Exemplars that point
+at driver spans (see [Recording Measurements Within the Span Scope](#recording-measurements-within-the-span-scope))
+appear only when both are enabled.
 
 Drivers SHOULD support configuring OpenTelemetry on multiple levels.
 
 - **MongoClient Level**: Drivers SHOULD provide a configuration option for `MongoClient`'s Configuration/Settings that
-    enables or disables tracing for operations and commands executed with this client. This option MUST override
-    settings on higher levels. This configuration can be implemented with a `MongoClient` option. See
-    [Client Options](#client-options) section below.
+    enables or disables tracing, and a second option that enables or disables metrics, for operations and commands
+    executed with this client. This option MUST override settings on higher levels. This configuration can be
+    implemented with a `MongoClient` option. See [Client Options](#client-options) section below.
 - **Driver Level**: Drivers SHOULD provide a global setting that enables or disables OpenTelemetry for all `MongoClient`
     instances (excluding those that explicitly override the setting). This configuration SHOULD be implemented with an
-    environment variable `OTEL_#{LANG}_INSTRUMENTATION_MONGODB_ENABLED`. Drivers MAY provide other means to globally
+    environment variable `OTEL_#{LANG}_INSTRUMENTATION_MONGODB_ENABLED` for tracing and
+    `OTEL_#{LANG}_INSTRUMENTATION_MONGODB_METRICS_ENABLED` for metrics. Drivers MAY provide other means to globally
     disable OpenTelemetry that are more suitable for their language ecosystem. This option MUST override settings on the
     higher level.
 - **Host Application Level**: If the host application enables OpenTelemetry for all available instrumentations, and a
-    driver can detect this, OpenTelemetry SHOULD be enabled in the driver.
+    driver can detect this, both tracing and metrics SHOULD be enabled in the driver.
 
-Drivers MUST NOT try to detect whether the OpenTelemetry SDK library is available, and enable tracing based on this.
-Drivers MUST NOT add means that configure OpenTelemetry SDK (e.g., setting a specific exporter). Drivers MUST NOT add
-means that configure OpenTelemetry on the host application level (e.g., setting a specific sampler).
+Drivers MUST NOT try to detect whether the OpenTelemetry SDK library is available, and enable tracing or metrics based
+on this. Drivers MUST NOT add means that configure OpenTelemetry SDK (e.g., setting a specific exporter). Drivers MUST
+NOT add means that configure OpenTelemetry on the host application level (e.g., setting a specific sampler). For metrics
+this includes metric readers, exporters, views, exemplar filters and exemplar reservoirs.
 
 <span id="client-options"></span>
 
 ##### `MongoClient` Options for configuring OpenTelemetry on the client level
 
 Drivers SHOULD add new options to `MongoClient` for configuring OpenTelemetry as described above. These options SHOULD
-be a dictionary that groups all OpenTelemetry-related options, the name of the dictionary SHOULD be `tracing`. The
-dictionary SHOULD contain at least the following options:
+be grouped by signal: a dictionary named `tracing` for tracing options and a dictionary named `metrics` (below) for
+metrics options. The `tracing` dictionary SHOULD contain at least the following options:
 
-- `enabled`: A boolean that enables or disables OpenTelemetry for this `MongoClient` instance. Default is `false` (i.e.,
-    use the driver-level setting).
+- `enabled`: A boolean that enables or disables tracing for this `MongoClient` instance. Default is `false` (i.e., use
+    the driver-level setting).
 - `query_text_max_length`: An integer that sets the maximum length of the `db.query.text` attribute of command spans.
     Default is `0` (i.e., do not add the attribute).
+
+Drivers SHOULD add a second dictionary named `metrics`, containing at least:
+
+- `enabled`: A boolean that enables or disables metrics for this `MongoClient` instance. Default is `false` (i.e., use
+    the driver-level setting).
+
+Drivers SHOULD also accept, in `MongoClient` options and where the language's OpenTelemetry API supports injection, the
+MeterProvider (or the API's container object that supplies one) the driver obtains its Meter from. When none is
+supplied, drivers MUST use the API's global provider. The same applies to the TracerProvider.
 
 #### Environment Variables for configuring OpenTelemetry
 
 Drivers SHOULD support configuration of OpenTelemetry on the driver level via at least the following environment
 variables:
 
-- `OTEL_#{LANG}_INSTRUMENTATION_MONGODB_ENABLED`: enables OpenTelemetry when set to `1`, `true`, `yes`.
+- `OTEL_#{LANG}_INSTRUMENTATION_MONGODB_ENABLED`: enables tracing when set to `1`, `true`, `yes`.
 - `OTEL_#{LANG}_INSTRUMENTATION_MONGODB_QUERY_TEXT_MAX_LENGTH`: An integer that sets the maximum length of the
     `db.query.text` attribute of command spans. Default is `0` (i.e., do not add the attribute).
+- `OTEL_#{LANG}_INSTRUMENTATION_MONGODB_METRICS_ENABLED`: enables metrics when set to `1`, `true`, `yes`. Independent of
+    `OTEL_#{LANG}_INSTRUMENTATION_MONGODB_ENABLED`, which enables tracing only.
 
-#### Tracer Attributes
+#### Tracer and Meter Attributes
 
-If a driver creates a Tracer using OpenTelemetry API, drivers MUST use the following attributes:
+If a driver creates a Tracer or a Meter using OpenTelemetry API, drivers MUST use the following attributes for both, so
+that both signals share one instrumentation scope:
 
 - `name`: A string that identifies the driver. It can be the name of a driver's component (e.g., "mongo", "PyMongo") or
     a package name (e.g., "com.mongo.Driver"). Drivers SHOULD select a name that is idiomatic for their language and
@@ -136,6 +186,8 @@ If a driver creates a Tracer using OpenTelemetry API, drivers MUST use the follo
 - `version`: A string that represents internal driver version. The version formatting is not defined; drivers SHOULD
     apply the same formatting as the use for `client.driver.version` attribute of the
     [handshake](https://github.com/mongodb/specifications/blob/master/source/mongodb-handshake/handshake.md#clientdriverversion).
+- `schema_url` (where the API supports it): the schema URL of the OpenTelemetry semantic conventions version this
+    specification follows, currently `https://opentelemetry.io/schemas/1.45.0`.
 
 #### Instrumenting Driver Operations
 
@@ -425,6 +477,159 @@ on failures.
 recognize for it. `exception.type` (see the exception attributes above) is not part of that convention, even though
 drivers also add it to the span. For a non-server error, `error.type` carries the same value as `exception.type`.
 
+#### Instrumenting Metrics
+
+When metrics are enabled, drivers MUST record the metric defined in
+[db.client.operation.duration](#dbclientoperationduration) and SHOULD record the metrics defined in
+[Connection Pool Metrics](#connection-pool-metrics). Names, instrument kinds, units and attributes follow the
+[OpenTelemetry Semantic Conventions for Database Client Metrics](https://opentelemetry.io/docs/specs/semconv/database/database-metrics/)
+version 1.45.0; a later rename is adopted only through an amendment of this specification.
+
+Instruments MUST be created once per Meter, when the `MongoClient` or its metrics component is initialised, and retained
+for the client's lifetime. Several `MongoClient` instances that share a Meter share its instruments; their series are
+distinguished by [db.mongodb.client.name](#dbmongodbclientname). Drivers MUST NOT encode a client identity into a metric
+name or create a separate instrumentation scope per client. A failure to create an instrument or to register a callback
+MUST be reported through the metrics API's error handler and MUST NOT fail client construction or any operation.
+
+When metrics are disabled, drivers MUST NOT create instruments, register observable instrument callbacks, build metric
+attributes or record measurements.
+
+##### db.client.operation.duration
+
+A Histogram with unit `s` and a floating point value. Drivers SHOULD pass the bucket boundaries advisory
+`[0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10]` where the API supports advisory parameters.
+
+Drivers MUST record one measurement for every command that would receive a command span under
+[Instrumenting Server Commands](#instrumenting-server-commands), whether or not tracing is enabled: every server command
+sent as a result of a public API call, except sensitive commands. Each retry is a separate measurement. The following
+MUST NOT be measured: connection handshake commands (`hello` or legacy hello sent while establishing a connection),
+authentication commands (including `saslStart`, `saslContinue` and `authenticate`), server monitoring and
+round-trip-time commands, and sensitive commands as defined in the Command Logging and Monitoring specification.
+
+The value is the `duration` that the
+[Command Logging and Monitoring](../command-logging-and-monitoring/command-logging-and-monitoring.md) specification
+defines on `CommandSucceededEvent` and `CommandFailedEvent`, converted to seconds. It therefore covers the interval the
+command span covers.
+
+Attributes, with the same values the command span of that attempt carries:
+
+| Attribute                 | Type     | Description                                                          | Requirement                   |
+| ------------------------- | -------- | -------------------------------------------------------------------- | ----------------------------- |
+| `db.system.name`          | `string` | MUST be `mongodb`                                                    | Required                      |
+| `db.operation.name`       | `string` | The command name; the value of `db.command.name` on the command span | Required                      |
+| `db.namespace`            | `string` | The database name                                                    | Required                      |
+| `db.collection.name`      | `string` | Same rule as for command spans                                       | Required if applicable        |
+| `server.address`          | `string` | Name or IP address of the server the command was sent to             | Required                      |
+| `server.port`             | `int64`  | Port of the server the command was sent to                           | Required                      |
+| `db.response.status_code` | `string` | Same rule as for command spans                                       | Required if an error happens  |
+| `error.type`              | `string` | Same rule as for command spans                                       | Required if the command fails |
+| `db.mongodb.client.name`  | `string` | See [db.mongodb.client.name](#dbmongodbclientname)                   | Required if `appName` is set  |
+
+Drivers MUST NOT add any other attribute. In particular, `db.query.summary`, `db.query.text`, `network.peer.address`,
+`network.peer.port`, `db.mongodb.cursor_id`, `db.mongodb.server_connection_id`, `db.mongodb.driver_connection_id`,
+session identifiers and transaction numbers MUST NOT be metric attributes. See [Cardinality](#cardinality) for the
+reason.
+
+##### db.mongodb.client.name
+
+The value of the `appName` configured on the `MongoClient`, the same string the
+[handshake](../mongodb-handshake/handshake.md) sends. Drivers MUST add it to every metric defined in this specification
+when `appName` is set to a non-empty value, and MUST omit it otherwise. Several `MongoClient` instances in one process
+that share a Meter and have no `appName` produce merged series; applications that run more than one client against the
+same servers are expected to set a distinct `appName` on each.
+
+##### Connection Pool Metrics
+
+Drivers SHOULD record all of the following metrics, or none of them. Each is derived from events the
+[Connection Monitoring and Pooling](../connection-monitoring-and-pooling/connection-monitoring-and-pooling.md)
+specification requires; drivers MAY compute them internally rather than through the public event API.
+
+| Metric                                  | Instrument, unit                                                                         | Derived from                                                                                                                                                                                                                                                       |
+| --------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `db.client.connection.count`            | UpDownCounter, `{connection}`, attribute `db.client.connection.state` = `idle` or `used` | `idle` +1 at `ConnectionReadyEvent`; `idle` to `used` at `ConnectionCheckedOutEvent`; `used` to `idle` at `ConnectionCheckedInEvent`; −1 from the connection's current state at `ConnectionClosedEvent`, only for a connection that emitted `ConnectionReadyEvent` |
+| `db.client.connection.limit`            | UpDownCounter, `{connection}`                                                            | `maxPoolSize` when non-zero                                                                                                                                                                                                                                        |
+| `db.client.connection.idle.min`         | UpDownCounter, `{connection}`                                                            | `minPoolSize` (MAY be omitted)                                                                                                                                                                                                                                     |
+| `db.client.connection.pending_requests` | UpDownCounter, `{request}`                                                               | +1 at `ConnectionCheckOutStartedEvent`; −1 at `ConnectionCheckedOutEvent` or `ConnectionCheckOutFailedEvent`                                                                                                                                                       |
+| `db.client.connection.timeouts`         | Counter, `{timeout}`                                                                     | `ConnectionCheckOutFailedEvent` with reason `timeout`                                                                                                                                                                                                              |
+| `db.client.connection.create_time`      | Histogram, `s`                                                                           | `ConnectionCreatedEvent` to `ConnectionReadyEvent`                                                                                                                                                                                                                 |
+| `db.client.connection.wait_time`        | Histogram, `s`                                                                           | `ConnectionCheckOutStartedEvent` to `ConnectionCheckedOutEvent`; successful checkouts only                                                                                                                                                                         |
+| `db.client.connection.use_time`         | Histogram, `s`                                                                           | `ConnectionCheckedOutEvent` to `ConnectionCheckedInEvent`                                                                                                                                                                                                          |
+
+`db.client.connection.idle.max` is not recorded: MongoDB bounds idle connections by time (`maxIdleTimeMS`), not by
+count. For the three histograms, drivers SHOULD pass the same bucket boundaries advisory as for
+`db.client.operation.duration`; SDK default boundaries are designed for millisecond values.
+
+Every pool metric carries these attributes:
+
+| Attribute                        | Type     | Description                                                                      | Requirement                  |
+| -------------------------------- | -------- | -------------------------------------------------------------------------------- | ---------------------------- |
+| `db.client.connection.pool.name` | `string` | `host:port` of the pool's server; an IPv6 address is enclosed in square brackets | Required                     |
+| `db.system.name`                 | `string` | MUST be `mongodb`                                                                | Required                     |
+| `server.address`                 | `string` | Name or IP address of the pool's server                                          | Required                     |
+| `server.port`                    | `int64`  | Port of the pool's server                                                        | Required                     |
+| `db.mongodb.client.name`         | `string` | See [db.mongodb.client.name](#dbmongodbclientname)                               | Required if `appName` is set |
+
+The pool name is the semantic conventions' own fallback for a pool that has no name and no namespace; pools of different
+clients that target the same server are told apart by `db.mongodb.client.name`.
+
+Increments and decrements of an UpDownCounter MUST use identical attributes, and each connection and each checkout
+request MUST be counted and uncounted exactly once. Because the Connection Monitoring and Pooling specification closes
+every connection of a cleared or closed pool, including in-use connections when they are checked in, and fails every
+waiting request, the event mapping above returns `db.client.connection.count` and
+`db.client.connection.pending_requests` to zero without additional adjustment. When a `MongoClient` is closed, drivers
+MUST decrement `db.client.connection.limit` and `db.client.connection.idle.min` by the amounts they added, and MUST
+unregister every [observable instrument](#observable-instrument) callback they registered for it, so that no series
+keeps reporting a stale value. The same applies to a pool closed because its server left the topology.
+
+Drivers MAY expose `db.client.connection.count`, `db.client.connection.limit`, `db.client.connection.idle.min` and
+`db.client.connection.pending_requests` through observable instruments backed by the pool's existing counters, from a
+single batch callback where the API offers one. Such a callback runs on the SDK's collection thread and MUST only read
+atomic counters or snapshots; it MUST NOT take the pool's lock or walk its connection list. The four histograms are
+always [recorded measurements](#recorded-measurement).
+
+##### Recording Measurements Within the Span Scope
+
+OpenTelemetry SDKs attach an exemplar to a measurement by reading the span that is current when the measurement is
+recorded (see [Exemplar](#exemplar) in Terms). This section therefore specifies which span is current when a driver
+records a measurement, in the same way that
+[Correlating Log Messages with Traces](#correlating-log-messages-with-traces) specifies it for log messages. The
+"covering span" of a measurement is the span it belongs to.
+
+| Measurement                                                                                                                                                                                               | Covering span                                   |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `db.client.operation.duration`                                                                                                                                                                            | The command span of that attempt                |
+| `db.client.connection.wait_time`, `db.client.connection.timeouts`                                                                                                                                         | The operation span; checkout happens inside it  |
+| `db.client.connection.use_time`, `db.client.connection.create_time`, `db.client.connection.count`, `db.client.connection.limit`, `db.client.connection.idle.min`, `db.client.connection.pending_requests` | None; recorded wherever they occur, or observed |
+
+When tracing and metrics are both enabled, drivers MUST record each measurement that has a covering span with a valid
+context (see [Implementation Guidelines](#implementation-guidelines)) while that span is the current span. In
+asynchronous code the driver MUST make the covering span current on whichever thread or callback records the
+measurement. Where the metrics API takes an explicit context on the `record` call instead of reading an ambient one, the
+driver MUST pass the context that carries the covering span; when tracing is disabled, or no covering span exists, it
+MUST pass the context it received from the application, or an empty context if it has none, and MUST NOT skip the
+`record` call.
+
+This section does not change span timing, and does not require a span to be made current for measurements that have no
+covering span.
+
+Drivers MUST NOT read, construct or attach exemplars themselves, and MUST NOT configure exemplar filters or reservoirs.
+When the current span is not sampled, the SDK records the measurement without an exemplar; this is the OpenTelemetry
+default (`TraceBased` exemplar filter) and not a driver defect. With tracing disabled the measurement carries no
+exemplar pointing at a driver span; it may carry one pointing at an application span that is current. Observable
+instruments never carry exemplars. When the server joins the trace (see
+[Propagating Trace Context to the Server](#propagating-trace-context-to-the-server)), an exemplar on
+`db.client.operation.duration` leads to a trace that also contains the server's span for that command.
+
+##### Cardinality
+
+Every distinct combination of attribute values is a separate time series that the application's backend stores forever.
+Metric attributes defined in this specification are bounded by design: command names, database and collection names,
+server addresses, error types and the client name. Identifiers that grow with traffic (cursor ids, connection ids,
+session identifiers, transaction numbers, query text) MUST NOT be metric attributes. The one user-controlled command
+name is the first key of a `runCommand` document; it is bounded in practice. Applications with very many collections or
+databases can drop `db.collection.name` or `db.namespace` with an SDK View; OpenTelemetry SDKs also apply a default
+limit of 2000 series per metric and route the excess to a series marked `otel.metric.overflow=true`.
+
 #### Propagating Trace Context to the Server
 
 Drivers MUST propagate the trace context of the **command span** to servers that support it, so that server-generated
@@ -614,15 +819,16 @@ disable tracing.
 Drivers MUST take care to avoid exposing sensitive information (e.g. authentication credentials) in traces. Drivers
 SHOULD follow the
 [Security](https://github.com/mongodb/specifications/blob/master/source/command-logging-and-monitoring/command-logging-and-monitoring.md#security)
-guidance of the Command Logging and Monitoring spec.
+guidance of the Command Logging and Monitoring spec. The same applies to metrics: sensitive commands produce no
+measurement, and no metric attribute may carry command content.
 
 ## Performance Implications
 
 Drivers MUST measure the performance impact of their OpenTelemetry implementations as described in
 [Benchmarking](#benchmarking), and SHOULD follow the [Implementation Guidelines](#implementation-guidelines). This
 specification sets no numeric limit: the cost depends on the language runtime, the host and the workload. In this
-section, "SDK" means the tracer implementation a host application installs; where tracing is built into the runtime, it
-means the component that subscribes to and records the runtime's spans.
+section, "SDK" means the tracer or meter implementation a host application installs; where tracing is built into the
+runtime, it means the component that subscribes to and records the runtime's spans.
 
 ### Implementation Guidelines
 
@@ -664,22 +870,42 @@ Drivers SHOULD compute values that do not change during the life of an object on
 attributes for the life of a connection, operation names per operation type, the formatted session id per server
 session. Such caches MUST be safe for concurrent use.
 
+For metrics, drivers SHOULD additionally:
+
+1. Create instruments once per Meter and retain them (see [Instrumenting Metrics](#instrumenting-metrics)). Creating or
+    looking up an instrument per command or per checkout costs a registry lookup on every call and, in some SDKs, a
+    duplicate-registration warning.
+2. Build the per-command attribute set once and hand it to both the command span and the `db.client.operation.duration`
+    measurement; the two differ only in the attributes the metric omits. Cache per-connection and per-pool attribute
+    sets for the life of the connection or pool.
+3. Treat histograms as the expensive instrument. Recording into a histogram typically takes a lock or a compare-and-swap
+    loop in the SDK. This specification defines four histograms; drivers SHOULD NOT add more on the command path, and
+    SHOULD record after the reply has been handed to the caller's continuation where the architecture allows.
+4. Keep [observable instrument](#observable-instrument) callbacks to reads of atomic counters, from one batch callback
+    where the API offers one.
+
 ### Benchmarking
 
 Drivers MUST benchmark the following configurations, and record the overhead of each relative to the baseline as a
 metric of its own. The benchmark harness, not the driver, installs and configures the SDK and its sampler for the SDK
 configurations. No configuration has an active parent span, so that `api-only` produces no valid span in any driver.
 
-| Configuration | Tracing setup                                                                                     |
-| :------------ | :------------------------------------------------------------------------------------------------ |
-| `off`         | tracing disabled; the baseline                                                                    |
-| `api-only`    | tracing enabled; no SDK, so every tracing call is a no-op                                         |
-| `sdk-ratio`   | tracing enabled; SDK installed; `TraceIdRatioBased` sampler with a representative ratio (e.g. 1%) |
-| `sdk-always`  | tracing enabled; SDK installed; every span sampled                                                |
+| Configuration        | Tracing setup                                                                                       |
+| :------------------- | :-------------------------------------------------------------------------------------------------- |
+| `off`                | tracing disabled; the baseline                                                                      |
+| `api-only`           | tracing enabled; no SDK, so every tracing call is a no-op                                           |
+| `sdk-ratio`          | tracing enabled; SDK installed; `TraceIdRatioBased` sampler with a representative ratio (e.g. 1%)   |
+| `sdk-always`         | tracing enabled; SDK installed; every span sampled                                                  |
+| `metrics-api-only`   | metrics enabled; tracing disabled; no SDK, so every metrics call is a no-op                         |
+| `metrics-sdk`        | metrics enabled; tracing disabled; SDK installed with an in-memory reader and no exporter           |
+| `sdk-always-metrics` | as `sdk-always`, with metrics also enabled; shows the cost of exemplars on top of spans and metrics |
 
 The differences between consecutive configurations are meaningful: `off` → `api-only` is the cost of the driver's own
 code, which drivers control, and `api-only` → `sdk-ratio` → `sdk-always` adds the cost of the SDK and of recording. If
 `sdk-ratio` costs nearly as much as `sdk-always`, attribute building is not gated on the sampling decision.
+
+`off` → `metrics-api-only` → `metrics-sdk` isolates the cost of metrics alone, and `sdk-always` → `sdk-always-metrics`
+the cost of recording measurements inside sampled spans.
 
 Additionally, when a driver first releases OpenTelemetry support, it SHOULD compare its default configuration (normally
 `off`) once against the commit before OpenTelemetry support was added, and record the overhead it measures.
@@ -726,6 +952,12 @@ for purposes of obfuscating queries in traces or query aggregation.
 In the case of CSFLE, the query might already have BSON binary values (with the encrypted subtype) by the time the query
 is sent along for tracing, which can also be considered a form of parameterization. In that case, a driver could easily
 replace those binary values with placeholders (assuming the encrypted blobs are irrelevant for logging).
+
+### Metrics
+
+- Move the metric prose tests into the unified test format once it has a metric expectation schema.
+- `db.client.response.returned_rows`, once per-batch document accounting for cursors is settled.
+- Promote the connection pool metrics from SHOULD to MUST when the semantic conventions mark them stable.
 
 ## Design Rationale
 
@@ -780,7 +1012,67 @@ The unified test runner cannot observe which span was current when a message was
 express "drivers with [driver-managed log output](#driver-managed-log-output)". A unified test skipped by half the
 drivers would read as non-compliance. Prose tests describe both checks once and let each driver run what applies.
 
+### One duration measurement per command attempt
+
+The semantic conventions define `db.client.operation.duration` so that its value matches the duration of the database
+span it accompanies, and their MongoDB example uses the command name as `db.operation.name`. The command span is that
+span. Measuring the driver operation instead would fold server selection, checkout and retries into one number that no
+server-side metric can be compared with. Retries appear as additional samples, which is what an operator alerting on a
+high percentile wants to see.
+
+### Actual server in `server.address` on metrics
+
+The semantic conventions describe `server.address` on client metrics as the configured target. For a replica set the
+value of the metric is per-node latency, the cardinality is bounded by topology size, and the command span already
+carries the same value, so the two signals stay joinable.
+
+### No `db.query.summary` on metrics
+
+The summary embeds collection names and multiplies series. The command span carries it for the cases where it matters.
+
+### Metrics enabled independently of tracing
+
+Metrics are cheap, unsampled and normally always on; traces are sampled and often switched off to save backend cost.
+Coupling the two would force applications that want only latency histograms to pay for spans, or lose histograms when
+they turn tracing off. The existing tracing variable keeps its meaning so that no shipped driver changes behavior.
+
+### Metrics disabled by default
+
+Some database clients in other ecosystems emit metrics by default, gated only on an SDK listener being present. This
+specification forbids detecting the SDK, tracing is disabled by default, and a silent default change would double-count
+for applications that already collect driver metrics through an ecosystem framework.
+
+### Client identity through `appName`
+
+Instruments are shared per Meter, so several `MongoClient` instances in one process are told apart by an attribute.
+Other clients use a random per-instance id, an application name, or an address string; the semantic conventions have an
+open issue on the question. `appName` is stable across restarts, chosen by the user, already configured for the
+handshake, and produces series a dashboard can name. Folding it into the pool name would leave
+`db.client.operation.duration` without client identity.
+
+### Exemplars by span scope rather than by hand
+
+Every OpenTelemetry SDK attaches exemplars by reading the current sampled span when a measurement is recorded. As with
+log correlation, the driver's job is to make the right span current; constructing exemplars in the driver would
+duplicate the SDK and would not work without it.
+
+### No first-response latency and no per-connection attributes
+
+Some clients record both time to first response and time to completion per command; MongoDB returns one reply per
+command, so only completion is recorded. Some clients offer per-connection granularity behind a default-off switch with
+a cardinality warning; this specification keeps connection identifiers out of metric attributes altogether.
+
+### Prose tests for metrics
+
+The unified test runner has no metric expectations and cannot observe which span is current when a measurement is
+recorded.
+
 ## Changelog
+
+- 2026-MM-DD: Added the Instrumenting Metrics section: drivers record `db.client.operation.duration` per command attempt
+    and SHOULD record the connection pool metrics, under an enablement switch independent of tracing, with
+    `db.mongodb.client.name` identifying the client, and record each measurement while its covering span is current so
+    that SDK exemplars link metrics to traces (DRIVERS-3767).
 
 - 2026-11-12: Added the Correlating Log Messages with Traces section: covered log messages MUST be emitted while their
     covering span is current, and drivers with driver-managed log output SHOULD add the trace context fields defined in
