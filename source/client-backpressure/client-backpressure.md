@@ -119,12 +119,7 @@ rules:
         - The default value of `MAX_RETRIES` is 2. Drivers MUST expose `maxAdaptiveRetries` as a configurable option for
             this maximum. In the future, this default value or the default behavior of the driver may change without being
             considered a breaking change.
-        - This intentionally changes the behavior of CSOT which otherwise would retry an unlimited number of times within
-            the timeout to avoid retry storms.
-    3. (CSOT-only): There is still time for a retry attempt according to the
-        [Client Side Operations Timeout](../client-side-operations-timeout/client-side-operations-timeout.md)
-        specification.
-    4. The command is a write and [retryWrites](../retryable-writes/retryable-writes.md#retrywrites) is enabled or the
+    3. The command is a write and [retryWrites](../retryable-writes/retryable-writes.md#retrywrites) is enabled or the
         command is a read and [retryReads](../retryable-reads/retryable-reads.md#retryreads) is enabled.
         - To retry `runCommand`, both [retryWrites](../retryable-writes/retryable-writes.md#retrywrites) and
             [retryReads](../retryable-reads/retryable-reads.md#retryreads) MUST be enabled. See
@@ -164,10 +159,8 @@ specifications. Drivers MUST ensure:
 
 - When a failed attempt is retried, backoff MUST be applied if and only if the error is an overload error.
 - If an overload error is encountered:
-    - Regardless of whether CSOT is enabled or not, the maximum number of retries for any retry policy becomes
-        `MAX_RETRIES`. This limiting applies to all retry attempts, including retries for errors that are not overload
-        errors.
-    - If CSOT is enabled and a command has been retried at least `MAX_RETRIES` times, it MUST NOT be retried further.
+    - The maximum number of retries for any retry policy becomes `MAX_RETRIES`. This limiting applies to all retry
+        attempts, including retries for errors that are not overload errors.
 
 #### Pseudocode
 
@@ -187,7 +180,7 @@ MAX_RETRIES = 2
 def execute_command_retryable(command, ...):
     deprioritized_servers = []
     attempt = 0
-    allowed_retries = if is_csot then math.inf else 1
+    allowed_retries = 1
 
     while True:
         try:
@@ -223,10 +216,6 @@ def execute_command_retryable(command, ...):
                 if exc.base_backoff_ms:
                     base_backoff = exc.base_backoff_ms / 1000 # Convert from milliseconds to seconds
                 backoff = jitter * min(MAX_BACKOFF, base_backoff * 2 ** attempt)
-                # If the delay exceeds the deadline, bail early.
-                if _csot.get_timeout():
-                    if time.monotonic() + backoff > _csot.get_deadline():
-                        raise
 
                 time.sleep(backoff)
 ```
@@ -327,10 +316,8 @@ The maximum retry attempt logic in this specification balances retry policies de
 [retryable reads](../retryable-reads/retryable-reads.md) and [retryable writes](../retryable-writes/retryable-writes.md)
 specifications with load-shedding behavior:
 
-- Relying on either 1 or infinite retries (depending on whether CSOT enabled or not) preserves retry behaviors defined
-    in the [retryable reads](../retryable-reads/retryable-reads.md),
-    [retryable writes](../retryable-writes/retryable-writes.md) and
-    [CSOT](../client-side-operations-timeout/client-side-operations-timeout.md) specifications when no overload errors are
+- Relying on 1 retry preserves retry behaviors defined in the [retryable reads](../retryable-reads/retryable-reads.md)
+    and [retryable writes](../retryable-writes/retryable-writes.md) specifications when no overload errors are
     encountered.
 - Adjusting the maximum number of retry attempts to MAX_RETRIES if an overload error is returned from the server gives
     requests more opportunities to succeed and helps reduce application errors.
@@ -438,6 +425,8 @@ another dimension to read preference selection that users need to reason about. 
 to understand and configure.
 
 ## Changelog
+
+- 2026-11-26: Remove references to the Client Side Operations Timeout specification.
 
 - 2026-11-12: Make the backpressure support flag in connection handshakes consistent with the actual requirement
     specified in the connection handshake specification.

@@ -1,3 +1,7 @@
+# NOTE: DEPRECATED. This test covers `timeoutMS` in
+# `collectionOrDatabaseOptions`. This is deprecated as part of the CSOT removal
+# (../../../client-side-operations-timeout) and will be removed once all drivers
+# complete the CSOT removal.
 description: "collectionOrDatabaseOptions-timeoutMS-type"
 
 schemaVersion: "1.9"

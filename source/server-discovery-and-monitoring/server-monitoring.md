@@ -58,9 +58,7 @@ The hello or legacy hello command feature which allows the server to stream mult
 #### RTT
 
 Round trip time. The client's measurement of the duration of one hello or legacy hello call. The RTT is used to support
-[localThresholdMS](../server-selection/server-selection.md#localthresholdms) from the Server Selection spec and
-[timeoutMS](../client-side-operations-timeout/client-side-operations-timeout.md#timeoutms) from the
-[Client Side Operations Timeout Spec](../client-side-operations-timeout/client-side-operations-timeout.md).
+[localThresholdMS](../server-selection/server-selection.md#localthresholdms) from the Server Selection spec.
 
 #### FaaS
 
@@ -441,11 +439,8 @@ Clients MUST ignore the response to the hello or legacy hello command when measu
 running a hello or legacy hello command MUST NOT update the topology. (See
 [Why don't clients mark a server unknown when an RTT command fails?](#why-dont-clients-mark-a-server-unknown-when-an-rtt-command-fails))
 
-Clients MUST track the minimum RTT out of the (at most) last 10 samples. Clients MUST report the minimum RTT as 0 until
-at least 2 samples have been gathered.
-
-When constructing a ServerDescription from a streaming hello or legacy hello response, clients MUST set the average and
-minimum round trip times from the RTT task as the "roundTripTime" and "minRoundTripTime" fields, respectively.
+When constructing a ServerDescription from a streaming hello or legacy hello response, clients MUST use the current
+roundTripTime from the RTT task.
 
 See the pseudocode in the [RTT thread](#rtt-thread) section for an example implementation.
 
@@ -640,7 +635,7 @@ class Monitor(Thread):
           # and legacy hello will be used for subsequent monitoring commands.
           helloOk = response.helloOk
 
-          return ServerDescription(response, rtt=rttMonitor.average(), ninetiethPercentileRtt=rttMonitor.ninetiethPercentile())
+          return ServerDescription(response, rtt=rttMonitor.average())
       except Exception as exc:
           close connection
           rttMonitor.reset()
@@ -700,29 +695,18 @@ class RttMonitor(Thread):
       helloOk = stableApi != Null
       lock = Mutex()
       movingAverage = MovingAverage()
-      # Track the min RTT seen in the most recent 10 samples.
-      recentSamples = deque(maxlen=10)
 
   def reset():
       with lock:
           movingAverage.reset()
-          recentSamples.clear()
 
   def addSample(rtt):
       with lock:
           movingAverage.update(rtt)
-          recentSamples.append(rtt)
 
   def average():
       with lock:
           return movingAverage.get()
-
-  def min():
-      with lock:
-          # Need at least 2 RTT samples.
-          if len(recentSamples) < 2:
-              return 0
-          return min(recentSamples)
 
   def run():
       while this monitor is not stopped:
@@ -976,6 +960,8 @@ driver is not running on a FaaS platform. It also provides a workaround in case 
 outdated or inaccurate.
 
 ## Changelog
+
+- 2026-11-26: Remove the Client Side Operations Timeout specification and references to it.
 
 - 2024-05-02: Migrated from reStructuredText to Markdown.
 

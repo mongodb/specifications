@@ -131,11 +131,6 @@ All methods:
 - MUST allow a filter to be passed to include only requested collections.
 - MAY allow the `cursor.batchSize` option to be passed.
 - SHOULD allow the `comment` option to be passed.
-- MUST apply timeouts per the
-    [Client Side Operations Timeout](../client-side-operations-timeout/client-side-operations-timeout.md) specification.
-
-All methods that return cursors MUST support the timeout options documented in
-[Client Side Operations Timeout: Cursors](../client-side-operations-timeout/client-side-operations-timeout.md#cursors).
 
 #### Getting Collection Names
 
@@ -283,6 +278,8 @@ The shell implements the first algorithm for falling back if the `listCollection
 (<https://github.com/mongodb/mongo/blob/f32ba54f971c045fb589fe4c3a37da77dc486cee/src/mongo/shell/db.js#L550>).
 
 ## Changelog
+
+- 2026-11-26: Remove the Client Side Operations Timeout specification and references to it.
 
 - 2026-06-17: Remove pre-4.2 version references.
 

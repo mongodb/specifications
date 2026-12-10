@@ -189,8 +189,10 @@ Drivers MUST only attempt to retry a read command if
 
 ##### 3. Deciding to allow retry, encountering the initial retryable error, and selecting a server
 
-If the driver decides to allow retry and the previous attempt of a retryable read command encounters a retryable error,
-the driver MUST update its topology according to the Server Discovery and Monitoring spec (see
+Drivers that don't support an operation-level deadline MUST retry once and drivers that do enforce an operation-level
+deadline MAY retry until that deadline. If the driver decides to allow retry and the previous attempt of a retryable
+read command encounters a retryable error, the driver MUST update its topology according to the Server Discovery and
+Monitoring spec (see
 [SDAM: Error Handling](../server-discovery-and-monitoring/server-discovery-and-monitoring.md#error-handling)) and
 capture this original retryable error. Drivers should then proceed with selecting a server for a retry attempt.
 
@@ -235,12 +237,7 @@ The above requirement can be fulfilled in one of two ways:
 
 ###### 3c. If a retry attempt fails
 
-If a retry attempt also fails and
-[Client Side Operations Timeout](../client-side-operations-timeout/client-side-operations-timeout.md) (CSOT) is enabled
-and the timeout has not yet expired, then the Driver MUST jump back to step 2b above in order to allow multiple retry
-attempts.
-
-Otherwise, drivers MUST update their topology according to the SDAM spec (see
+If a retry attempt also fails, drivers MUST update their topology according to the SDAM spec (see
 [SDAM: Error Handling](../server-discovery-and-monitoring/server-discovery-and-monitoring.md#error-handling)). If an
 error would not allow the caller to infer that an attempt was made (e.g. connection pool exception originating from the
 driver), the previous error should be raised. If a retry failed due to another retryable error or some other error
@@ -267,6 +264,9 @@ and reflects the flow described above.
 > intentionally unmodified. For a pseudocode block that contains both retryable reads logic as defined in this
 > specification and backoff retryabilitity as defined in the client backpressure specification, see the pseudocode in
 > the [Backpressure Specification](../client-backpressure/client-backpressure.md).
+
+> [!NOTE]
+> Please note the pseudo-code describes behavior for drivers which do not support per-operation deadline:
 
 ```typescript
 /**
@@ -315,12 +315,8 @@ function executeRetryableRead(command, session) {
       if (previousError == null) {
         previousError = poolClearedError;
       }
-      /* CSOT is enabled and the operation has timed out. */
-      if (timeoutMS != null && isExpired(timeoutMS) {
-        throw previousError;
-      }
-      /* CSOT is not enabled, and we have already tried once */
-      if (timeoutMS == null && retrying) {
+      /* We have already tried once */
+      if (retrying) {
         throw previousError;
       }
       continue;
@@ -364,15 +360,10 @@ function executeRetryableRead(command, session) {
       throw error;
     }
 
-    if (timeoutMS == null) {
-      /* If CSOT is not enabled, allow any retryable error from the second
-       * attempt to propagate to our caller, as it will be just as relevant
-       * (if not more relevant) than the original error. */
-      if (retrying) {
-        throw previousError;
-      }
-    } else if (isExpired(timeoutMS)) {
-      /* CSOT is enabled and the operation has timed out. */
+    /* Allow any retryable error from the second attempt to propagate to our
+     * caller, as it will be just as relevant (if not more relevant) than the
+     * original error. */
+    if (retrying) {
       throw previousError;
     }
   }
@@ -492,9 +483,9 @@ cursor because the server currently only allows forward iteration.
 It is worth noting that the "Cursors survive primary stepdown" feature avoids this issue in certain common
 circumstances, so that we may revisit this decision to disallow trying `getMore()` in the future.
 
-### Why are read operations only retried once by default?
+### Why are read operations only retried once?
 
-[Read operations are only retried once for the same reasons that writes are also only retried once.](../retryable-writes/retryable-writes.md#why-are-write-operations-only-retried-once-by-default)
+[Read operations are only retried once for the same reasons that writes are also only retried once.](../retryable-writes/retryable-writes.md#why-are-write-operations-only-retried-once)
 For convenience's sake, that reasoning has been adapted for reads and reproduced below:
 
 The spec concerns itself with retrying read operations that encounter a retryable error (i.e. no response due to network
@@ -506,11 +497,6 @@ attempt, we can reasonably assume that there is a persistent outage. In the case
 attempts are fruitless and would waste time. See
 [How To Write Resilient MongoDB Applications](https://emptysqua.re/blog/how-to-write-resilient-mongodb-applications/)
 for additional discussion on this strategy.
-
-However when [Client Side Operations Timeout](../client-side-operations-timeout/client-side-operations-timeout.md) is
-enabled, the driver will retry multiple times until the operation succeeds, a non-retryable error is encountered, or the
-timeout expires. Retrying multiple times provides greater resilience to cascading failures such as rolling server
-restarts during planned maintenance events.
 
 ### Can drivers resend the same wire protocol message on retry attempts?
 
@@ -543,6 +529,8 @@ reads because the resilience benefit of retryable reads outweighs the minor risk
 any customers experiencing degraded performance can simply disable `retryableReads`.
 
 ## Changelog
+
+- 2026-11-26: Remove the Client Side Operations Timeout specification.
 
 - 2026-06-17: Remove pre-4.2 version references.
 

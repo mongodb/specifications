@@ -121,8 +121,6 @@ driver meets ALL of the following conditions:
 ```typescript
 interface ConnectionPoolOptions {
   /**
-   *  NOTE: This option has been deprecated in favor of timeoutMS.
-   *
    *  The maximum amount of time a thread can wait for
    *  either an available non-perished connection (limited by `maxPoolSize`),
    *  or a pending connection (limited by `maxConnecting`).
@@ -226,8 +224,8 @@ either receives a [Connection](#connection) or times out. A WaitQueue has the fo
     order that the threads entered the WaitQueue. If this is behavior poses too much of an implementation burden, then
     at the very least threads that have entered the queue more recently MUST NOT be intentionally prioritized over those
     that entered it earlier.
-- **Timeout aggressively:** Members of a WaitQueue MUST timeout if they are enqueued for longer than the computed
-    timeout and MUST leave the WaitQueue immediately in this case.
+- **Timeout aggressively:** Members of a WaitQueue MUST timeout if they are enqueued for longer than the
+    **waitQueueTimeoutMS** and MUST leave the WaitQueue immediately in this case.
 
 The implementation details of a WaitQueue are left to the driver. Example implementations include:
 
@@ -530,9 +528,10 @@ except error:
 
 A Pool MUST have a method that allows the driver to check out a [Connection](#connection). Checking out a
 [Connection](#connection) involves submitting a request to the WaitQueue and, once that request reaches the front of the
-queue, having the Pool find or create a [Connection](#connection) to fulfill that request. Requests MUST be subject to a
-timeout which is computed per the rules in
-[Client Side Operations Timeout: Server Selection](../client-side-operations-timeout/client-side-operations-timeout.md#server-selection).
+queue, having the Pool find or create a [Connection](#connection) to fulfill that request. If waitQueueTimeoutMS is
+specified, then requests MUST time out after spending waitQueueTimeoutMS or longer in the WaitQueue without receiving a
+[Connection](#connection). Drivers that provide a per-operation timeout option MAY also time out a request when that
+timeout expires.
 
 To service a request for a [Connection](#connection), the Pool MUST first iterate over the list of available
 [Connections](#connection), searching for a non-perished one to be returned. If a perished [Connection](#connection) is
@@ -735,8 +734,6 @@ A Pool SHOULD have a background Thread that is responsible for monitoring the st
 - Populate [Connections](#connection) to ensure that the pool always satisfies minPoolSize.
 - Remove and close perished available [Connections](#connection) including "in use" connections if
     `interruptInUseConnections` option was set to true in the most recent pool clear.
-- Apply timeouts to connection establishment per
-    [Client Side Operations Timeout: Background Connection Pooling](../client-side-operations-timeout/client-side-operations-timeout.md#background-connection-pooling).
 
 A pool SHOULD allow immediate scheduling of the next background thread iteration after a clear is performed.
 
@@ -1335,6 +1332,8 @@ Exhaust Cursors may require changes to how we close [Connections](#connection) i
 to close and remove from its pool a [Connection](#connection) which has unread exhaust messages.
 
 ## Changelog
+
+- 2026-11-26: Remove the Client Side Operations Timeout specification.
 
 - 2026-10-08: Removed deprecated waitQueueSize and waitQueueMultiple connection pool options.
 

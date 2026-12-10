@@ -290,16 +290,8 @@ its topology according to the SDAM spec (see:
 [Error Handling](../server-discovery-and-monitoring/server-discovery-and-monitoring.md#error-handling)) and capture this
 original retryable error.
 
-Drivers MUST then retry the operation as many times as necessary until any one of the following conditions is reached:
-
-- the operation succeeds.
-
-- the operation fails with a non-retryable error.
-
-- CSOT is enabled and the operation times out per
-    [Client Side Operations Timeout: Retryability](../client-side-operations-timeout/client-side-operations-timeout.md#retryability).
-
-- CSOT is not enabled and one retry was attempted.
+Drivers that don't support an operation-level deadline MUST retry once and drivers that do enforce an operation-level
+deadline MAY retry until that deadline
 
 For each retry attempt, drivers MUST select a writable server. For sharded clusters, the server address on which the
 operation failed MUST be provided to the server selection mechanism as a member of the deprioritized server address
@@ -340,6 +332,9 @@ that the reported server information corresponds to the server that originated t
 > the [Backpressure Specification](../client-backpressure/client-backpressure.md).
 
 The above rules are implemented in the following pseudo-code:
+
+> [!NOTE]
+> Please note the pseudo-code describes behavior for drivers which do not support per-operation deadline:
 
 ```typescript
 /**
@@ -420,6 +415,13 @@ function executeRetryableWrite(command, session) {
       }
     }
 
+    /* Allow any retryable error from the second attempt to propagate to our
+     * caller, as it will be just as relevant (if not more relevant) than the
+     * original error. */
+    if (retrying) {
+      throw previousError;
+    }
+
     /*
      * We try to select a server that has not already failed by adding the
      * failed server to the list of deprioritized servers passed to selectServer.
@@ -445,17 +447,6 @@ function executeRetryableWrite(command, session) {
       throw previousError;
     }
 
-    if (timeoutMS == null) {
-      /* If CSOT is not enabled, allow any retryable error from the second
-       * attempt to propagate to our caller, as it will be just as relevant
-       * (if not more relevant) than the original error. */
-      if (retrying) {
-        throw previousError;
-      }
-    } else if (isExpired(timeoutMS)) {
-      /* CSOT is enabled and the operation has timed out. */
-      throw previousError;
-    }
     retrying = true;
   }
 }
@@ -564,7 +555,7 @@ would not require client or server sessions and could be implemented independent
 The errors `HostNotFound`, `HostUnreachable`, `NetworkTimeout`, `SocketException` may be returned from mongos during
 problems routing to a shard. These may be transient, or localized to that mongos.
 
-### Why are write operations only retried once by default?
+### Why are write operations only retried once?
 
 The spec concerns itself with retrying write operations that encounter a retryable error (i.e. no response due to
 network error or a response indicating that the node is no longer a primary). A retryable error may be classified as
@@ -576,11 +567,6 @@ default). If server selection times out during this retry attempt, we can reason
 outage. In the case of a persistent outage, multiple retry attempts are fruitless and would waste time. See
 [How To Write Resilient MongoDB Applications](https://emptysqua.re/blog/how-to-write-resilient-mongodb-applications/)
 for additional discussion on this strategy.
-
-However when [Client Side Operations Timeout](../client-side-operations-timeout/client-side-operations-timeout.md) is
-enabled, the driver will retry multiple times until the operation succeeds, a non-retryable error is encountered, or the
-timeout expires. Retrying multiple times provides greater resilience to cascading failures such as rolling server
-restarts during planned maintenance events.
 
 ### What if the transaction number overflows?
 
@@ -674,6 +660,8 @@ which only happens when the retryWrites option is true on the client. For the dr
 retryWrites is not true would be inconsistent with the server and potentially confusing to developers.
 
 ## Changelog
+
+- 2026-11-26: Remove the Client Side Operations Timeout specification.
 
 - 2026-06-17: Remove pre-4.2 version references;
 
