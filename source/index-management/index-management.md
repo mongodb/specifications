@@ -1181,6 +1181,7 @@ from mistakenly specifying this option, drivers manually verify it is only sent 
 #### Changelog
 
 - 2026-11-30: Added prose test for creating a search index without specifying `name` and `type`.
+
 - 2026-11-26: Remove the Client Side Operations Timeout specification and references to it.
 
 - 2026-06-17: Remove pre-4.2 version references.

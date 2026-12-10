@@ -412,9 +412,9 @@ function executeRetryableWrite(command, session) {
       }
     }
 
-   /* Allow any retryable error from the second attempt to propagate to our
-   * caller, as it will be just as relevant (if not more relevant) than the
-   * original error. */
+    /* Allow any retryable error from the second attempt to propagate to our
+     * caller, as it will be just as relevant (if not more relevant) than the
+     * original error. */
     if (retrying) {
       throw previousError;
     }
@@ -443,7 +443,7 @@ function executeRetryableWrite(command, session) {
     if ( ! isRetryableWritesSupported(server)) {
       throw previousError;
     }
-    
+
     retrying = true;
   }
 }

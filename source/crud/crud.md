@@ -2653,6 +2653,7 @@ aforementioned allowance in the SemVer spec.
 ## Changelog
 
 - 2026-12-02: Add `querySettings` option to `find`, `findOne`, `distinct`, `aggregate`, and `countDocuments`.
+
 - 2026-11-26: Remove the Client Side Operations Timeout specification and references to it.
 
 - 2026-08-17: Require an error for a period in a database name and for a NUL byte in database and collection names.

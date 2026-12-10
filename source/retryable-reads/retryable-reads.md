@@ -482,7 +482,7 @@ circumstances, so that we may revisit this decision to disallow trying `getMore(
 
 ### Why are read operations only retried once?
 
-[Read operations are only retried once for the same reasons that writes are also only retried once.](../retryable-writes/retryable-writes.md#why-are-write-operations-only-retried-once-by-default)
+[Read operations are only retried once for the same reasons that writes are also only retried once.](../retryable-writes/retryable-writes.md#why-are-write-operations-only-retried-once)
 For convenience's sake, that reasoning has been adapted for reads and reproduced below:
 
 The spec concerns itself with retrying read operations that encounter a retryable error (i.e. no response due to network
