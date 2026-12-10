@@ -293,7 +293,7 @@ original retryable error.
 Drivers that don't support an operation-level deadline MUST retry once and drivers that do enforce an operation-level
 deadline MAY retry until that deadline
 
-For the retry attempt, drivers MUST select a writable server. For sharded clusters, the server address on which the
+For each retry attempt, drivers MUST select a writable server. For sharded clusters, the server address on which the
 operation failed MUST be provided to the server selection mechanism as a member of the deprioritized server address
 list. For all other topologies, the server address on which the operation failed MUST be provided to the server
 selection mechanism as a member of the deprioritized server address list only if the error is labelled with
