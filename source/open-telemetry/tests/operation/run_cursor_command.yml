@@ -31,7 +31,9 @@ tests:
       - name: runCursorCommand
         object: *database0
         arguments:
-          command: { listCollections: 1, nameOnly: true }
+          # Filter by name so the expected result does not depend on the database
+          # containing only the collection created by initialData.
+          command: { listCollections: 1, nameOnly: true, filter: { name: *collection0Name } }
           commandName: listCollections
         expectResult:
           - name: test
@@ -89,8 +91,8 @@ tests:
       - client: *client0
         ignoreExtraSpans: false
         spans:
-          # Unlike the document-returning helper, a cursor-returning command usually targets a
-          # collection: the span name and db.collection.name reflect the targeted collection.
+          # A command that targets a collection: the span name and db.collection.name reflect the
+          # targeted collection, regardless of which generic helper sent the command.
           - name: runCommand operation-run-cursor-command.test
             attributes:
               db.system.name: mongodb

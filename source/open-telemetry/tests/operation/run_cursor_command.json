@@ -52,7 +52,10 @@
           "arguments": {
             "command": {
               "listCollections": 1,
-              "nameOnly": true
+              "nameOnly": true,
+              "filter": {
+                "name": "test"
+              }
             },
             "commandName": "listCollections"
           },

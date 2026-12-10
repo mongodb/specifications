@@ -72,9 +72,13 @@
           "arguments": {
             "client": "client",
             "event": {
-              "topologyDescriptionChangedEvent": {}
+              "topologyDescriptionChangedEvent": {
+                "newDescription": {
+                  "type": "ReplicaSetWithPrimary"
+                }
+              }
             },
-            "count": 4
+            "count": 1
           }
         },
         {
@@ -187,9 +191,13 @@
           "arguments": {
             "client": "client",
             "event": {
-              "topologyDescriptionChangedEvent": {}
+              "topologyDescriptionChangedEvent": {
+                "newDescription": {
+                  "type": "ReplicaSetWithPrimary"
+                }
+              }
             },
-            "count": 4
+            "count": 1
           }
         },
         {
@@ -302,9 +310,13 @@
           "arguments": {
             "client": "client",
             "event": {
-              "topologyDescriptionChangedEvent": {}
+              "topologyDescriptionChangedEvent": {
+                "newDescription": {
+                  "type": "ReplicaSetWithPrimary"
+                }
+              }
             },
-            "count": 4
+            "count": 1
           }
         },
         {
@@ -417,9 +429,13 @@
           "arguments": {
             "client": "client",
             "event": {
-              "topologyDescriptionChangedEvent": {}
+              "topologyDescriptionChangedEvent": {
+                "newDescription": {
+                  "type": "ReplicaSetWithPrimary"
+                }
+              }
             },
-            "count": 4
+            "count": 1
           }
         },
         {
@@ -427,7 +443,8 @@
           "object": "collection",
           "arguments": {
             "pipeline": []
-          }
+          },
+          "saveResultAsEntity": "stream0"
         }
       ],
       "expectLogMessages": [
@@ -493,9 +510,13 @@
           "arguments": {
             "client": "client",
             "event": {
-              "topologyDescriptionChangedEvent": {}
+              "topologyDescriptionChangedEvent": {
+                "newDescription": {
+                  "type": "ReplicaSetWithPrimary"
+                }
+              }
             },
-            "count": 4
+            "count": 1
           }
         },
         {

@@ -53,7 +53,8 @@
           "object": "collection0",
           "arguments": {
             "pipeline": []
-          }
+          },
+          "saveResultAsEntity": "stream0"
         }
       ],
       "expectTracingMessages": [

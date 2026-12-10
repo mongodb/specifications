@@ -184,8 +184,10 @@ PyMongo) and one that returns a cursor (e.g., `Database.cursor_command` in PyMon
 name `runCommand`, regardless of the command they send. The `db.namespace` and `db.collection.name` rules below apply to
 the spans of both helpers alike.
 
-**Note**: for a collection-level `bulkWrite`, the operation name is `bulkWrite` when the write models are mixed, and the
-write type's name (`insert`, `update`, or `delete`) when every model in the call is of the same type.
+**Note**: for a collection-level `bulkWrite`, the operation name is determined for the whole call before it is split
+into commands. It is `bulkWrite` when the write models are mixed, and the single write type's name (`insert`, `update`,
+or `delete`) when every model in the call maps to the same write type: `insertOne` maps to `insert`, `updateOne`,
+`updateMany`, and `replaceOne` map to `update`, and `deleteOne` and `deleteMany` map to `delete`.
 
 ##### Operation Span Kind
 
@@ -235,12 +237,13 @@ This attribute should be set to the user's collection if the operation is execut
 omitted for commands running against `admin` database or commands that do not target a specific collection.
 
 For a generic command helper, this attribute MUST be set when the command the helper sends targets a collection, and
-omitted otherwise, following the same criteria as the command span attribute of the same name.
+omitted otherwise, including when the helper runs against the `admin` database, where a string command value does not
+necessarily name a collection (e.g. `renameCollection` names a namespace, `dropUser` a user).
 
 Examples:
 
 - `find` on `test.users` → `users`
-- `runCommand` (e.g., `find`) on `test.users` → `users`
+- `runCommand` (e.g., `find`, via either helper) on `test.users` → `users`
 - `runCommand` (e.g., `listCollections`) on `test` → *omitted*
 - `runCommand` on `admin` → *omitted*
 - `commitTransaction` → *omitted*
@@ -480,7 +483,7 @@ The OpenTelemetry specification covers all driver operations including but not l
 | `aggregate`                                | [tests/operation/aggregate.yml](tests/operation/aggregate.yml)                         |
 | `findAndModify`                            | [tests/operation/find_and_modify.yml](tests/operation/find_and_modify.yml)             |
 | `bulkWrite` (client-level)                 | [tests/operation/bulk_write.yml](tests/operation/bulk_write.yml)                       |
-| `bulkWrite` (collection-level)             | [tests/operation/collection_bulk_write.yml](tests/operation/collection_bulk_write.yml) |
+| `bulkWrite` (collection-level, mixed)      | [tests/operation/collection_bulk_write.yml](tests/operation/collection_bulk_write.yml) |
 | `commitTransaction`                        | [tests/transaction/core_api.yml](tests/transaction/core_api.yml)                       |
 | `abortTransaction`                         | [tests/transaction/core_api.yml](tests/transaction/core_api.yml)                       |
 | `withTransaction` (no `db.operation.name`) | [tests/transaction/convenient.yml](tests/transaction/convenient.yml)                   |
@@ -516,9 +519,11 @@ as follows:
 - `createCollection` sends a `create` command and `dropCollection` sends a `drop` command. These names were shipped by
     existing drivers before this table was written, so the operation names are documented as-is rather than renamed to
     match the command names.
-- Collection-level `bulkWrite` sends `insert`, `update`, and `delete` commands. The operation name is `bulkWrite` when
-    the write models are mixed, and the write type's name (`insert`, `update`, or `delete`) when every model in the call
-    is of the same type.
+- Collection-level `bulkWrite` sends `insert`, `update`, and `delete` commands. The operation name is determined for the
+    whole call before it is split into commands: `bulkWrite` when the write models are mixed, and the single write
+    type's name (`insert`, `update`, or `delete`) when every model in the call maps to the same write type: `insertOne`
+    maps to `insert`, `updateOne`, `updateMany`, and `replaceOne` map to `update`, and `deleteOne` and `deleteMany` map
+    to `delete`.
 - `insert`, `update`, `delete`, and `findAndModify` are the CRUD specification's operation names covering the
     `insertOne`/`insertMany`, `updateOne`/`updateMany`/`replaceOne`, `deleteOne`/`deleteMany`, and
     `findOneAndDelete`/`findOneAndReplace`/`findOneAndUpdate` helpers.
@@ -602,13 +607,14 @@ redesigning the payload format.
 
 ## Changelog
 
-- 2026-10-08: Expanded the covered operations table with the missing operations and documented how the reported
-    operation names relate to the underlying server commands. Specified that server selection logging reports the same
+- 2026-10-08: Expanded the covered operations table with the missing operations, renamed its `estimatedDocumentCount`
+    row to `count`, and documented how the reported operation names relate to the underlying server commands, including
+    the operation names for a collection-level `bulkWrite`. Specified that server selection logging reports the same
     operation names. Specified the `db.namespace` and `db.collection.name` attributes for the spans of generic command
-    helpers, both the document-returning and the cursor-returning kind, which report the operation name `runCommand`
-    regardless of the command they send. Aligned the `withTransaction` guidance with the test fixture: the helper has no
-    span of its own, the callback's operations are nested in the pseudo `transaction` span, and the helper reports no
-    operation name.
+    helpers, which report the operation name `runCommand` regardless of the command they send: the collection name is
+    reported when the command targets a collection and omitted on the `admin` database. Aligned the `withTransaction`
+    guidance with the test fixture: the helper has no span of its own, the callback's operations are nested in the
+    pseudo `transaction` span, and the helper reports no operation name.
 
 - 2026-08-19: Specified the `error.type` attribute on command spans, which drivers MUST add when a command fails and
     which matches `db.response.status_code` when the command failed with a server error and is otherwise the name of the

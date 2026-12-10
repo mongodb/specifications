@@ -30,10 +30,13 @@ tests:
     operations:
       # The `watch` operation name is asserted even though the test runner uses the
       # createChangeStream operation to invoke the driver's watch helper.
+      # The stream is saved as an entity so the runner closes it at teardown and its
+      # lifetime does not depend on the runner implementation.
       - name: createChangeStream
         object: *collection0
         arguments:
           pipeline: []
+        saveResultAsEntity: stream0
 
     expectTracingMessages:
       - client: *client0

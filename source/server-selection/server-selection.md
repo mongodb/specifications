@@ -997,6 +997,9 @@ The following key-value pairs MUST be included in all server selection log messa
 | operation           | String         | The name of the operation for which a server is being selected. When server selection is being performed to select a server for a command, this MUST be the operation name for the driver's public API method as defined in the [covered operations](../open-telemetry/open-telemetry.md#covered-operations) table of the OpenTelemetry specification, which is the definitive list of operation names for the operations it lists; for a command not associated with a listed operation, this MUST be the command name. |
 | topologyDescription | String         | String representation of the current topology description. The format of is flexible and could be e.g. the `toString()` implementation for a driver's topology type, or an extended JSON representation of the topology object.                                                                                                                                                                                                                                                                                          |
 
+A driver that does not perform server selection for a command — for example a `getMore` sent on a connection pinned to a
+cursor or transaction — logs no server selection messages for it.
+
 #### "Server selection started" message
 
 This message MUST be logged at `debug` level. It MUST be emitted on the occasions specified either in
@@ -1619,7 +1622,10 @@ a retry on that operation unless there are no other suitable servers.
 
 - 2026-10-08: Specified that the `operation` field of server selection log messages uses the operation names defined in
     the [covered operations](../open-telemetry/open-telemetry.md#covered-operations) table of the OpenTelemetry
-    specification, falling back to the command name for commands not associated with a listed operation.
+    specification, falling back to the command name for commands not associated with a listed operation. This changes
+    the reported name for several operations, e.g. `create` → `createCollection`, `drop` → `dropCollection`, and
+    `aggregate` → `countDocuments` or `watch` for the corresponding helpers. Drivers that do not perform server
+    selection for a command (e.g. a `getMore` sent on a pinned connection) log no server selection messages for it.
 
 - 2026-06-17: Remove pre-4.2 version references.
 
