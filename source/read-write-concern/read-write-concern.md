@@ -514,8 +514,7 @@ instance, we send it.
 
 ## Changelog
 
-- 2026-11-26: Remove the Client Side Operations Timeout specification and references to it. `wtimeoutMS` is no longer
-    deprecated.
+- 2026-11-26: Remove the Client Side Operations Timeout specification and references to it.
 
 - 2026-10-27: Require drivers to report `writeConcernError`s.
 

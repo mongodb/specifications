@@ -206,8 +206,7 @@ changes.
 
 ## Changelog
 
-- 2026-11-26: Remove the Client Side Operations Timeout specification and references to it. `socketTimeoutMS`,
-    `waitQueueTimeoutMS` and `wTimeoutMS` are no longer deprecated.
+- 2026-11-26: Remove the Client Side Operations Timeout specification and references to it.
 
 - 2026-10-01: Clarify that `srvAllowedHostsSuffix` values are validated only by the steps in the Initial DNS Seedlist
     Discovery spec.

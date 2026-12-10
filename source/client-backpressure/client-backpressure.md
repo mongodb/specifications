@@ -426,8 +426,7 @@ to understand and configure.
 
 ## Changelog
 
-- 2026-11-26: Remove references to the Client Side Operations Timeout specification. Retries without overload errors are
-    limited to 1.
+- 2026-11-26: Remove references to the Client Side Operations Timeout specification.
 
 - 2026-11-12: Make the backpressure support flag in connection handshakes consistent with the actual requirement
     specified in the connection handshake specification.

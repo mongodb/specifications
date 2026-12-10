@@ -1120,8 +1120,7 @@ must apply a majority write concern to prevent the transaction from being applie
 
 ## **Changelog**
 
-- 2026-11-26: Remove the Client Side Operations Timeout specification and references to it. `maxCommitTimeMS` is no
-    longer deprecated.
+- 2026-11-26: Remove the Client Side Operations Timeout specification and references to it.
 
 - 2026-06-17: Remove pre-4.2 version references.
 

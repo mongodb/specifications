@@ -1610,8 +1610,7 @@ a retry on that operation unless there are no other suitable servers.
 
 ## Changelog
 
-- 2026-11-26: Remove the Client Side Operations Timeout specification; server selection is bounded by
-    `serverSelectionTimeoutMS` again.
+- 2026-11-26: Remove the Client Side Operations Timeout specification and references to it.
 
 - 2026-06-17: Remove pre-4.2 version references.
 

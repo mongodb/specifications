@@ -442,7 +442,7 @@ provides an implementation of a technique already described in the MongoDB docum
 
 ## Changelog
 
-- 2026-11-26: Remove the Client Side Operations Timeout specification. The 120-second timeout is always enforced.
+- 2026-11-26: Remove the Client Side Operations Timeout specification and references to it.
 
 - 2026-07-08: Update exponential backoff formula to use the attempt number as the exponent instead of one less than the
     attempt number.

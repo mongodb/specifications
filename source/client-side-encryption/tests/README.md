@@ -4605,7 +4605,7 @@ Call `client_encryption.createDataKey()` with the same provider and `masterKey` 
 
 Expect this to fail.
 
-#### Case 5: removed test
+#### Case 5: **Removed**
 
 #### Case 6: Retry
 
