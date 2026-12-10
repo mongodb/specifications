@@ -1,6 +1,6 @@
 {
   "description": "operation-names-standalone",
-  "schemaVersion": "1.14",
+  "schemaVersion": "1.16",
   "runOnRequirements": [
     {
       "minServerVersion": "4.4",
@@ -53,6 +53,16 @@
           "x": 1
         }
       ]
+    },
+    {
+      "collectionName": "created-collection",
+      "databaseName": "logging-tests",
+      "documents": []
+    },
+    {
+      "collectionName": "renamed-collection",
+      "databaseName": "logging-tests",
+      "documents": []
     }
   ],
   "tests": [
@@ -810,7 +820,7 @@
           }
         },
         {
-          "name": "renameCollection",
+          "name": "rename",
           "object": "collection",
           "arguments": {
             "to": "renamed-collection"
@@ -1336,6 +1346,7 @@
       "expectLogMessages": [
         {
           "client": "client",
+          "ignoreExtraMessages": true,
           "messages": [
             {
               "level": "debug",

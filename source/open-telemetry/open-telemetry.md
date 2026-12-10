@@ -181,10 +181,8 @@ span is `findAndModify`. This ensures consistency between drivers when naming op
 
 **Note**: drivers MAY expose two generic command helpers: one that returns a document (e.g., `Database.command` in
 PyMongo) and one that returns a cursor (e.g., `Database.cursor_command` in PyMongo). Both helpers report the operation
-name `runCommand`, regardless of the command they send. A helper that returns a cursor usually targets a collection,
-unlike a helper that returns a document. For the span of a helper that returns a cursor, `db.namespace` MUST be set to
-the database the helper runs against, and `db.collection.name` MUST be set when the command targets a collection (e.g.,
-`find`) and omitted otherwise (e.g., `listCollections`).
+name `runCommand`, regardless of the command they send. The `db.namespace` and `db.collection.name` rules below apply to
+the spans of both helpers alike.
 
 **Note**: for a collection-level `bulkWrite`, the operation name is `bulkWrite` when the write models are mixed, and the
 write type's name (`insert`, `update`, or `delete`) when every model in the call is of the same type.
@@ -215,9 +213,12 @@ requires an operation span to be available throughout the complete operation lif
 This attribute SHOULD be set to current database name except for operations executing against admin db ex: (transaction,
 client `bulkWrite`) operations.
 
+For a generic command helper, this attribute MUST be set to the name of the database the helper runs against.
+
 Examples:
 
 - `find` on `test.users` → `test`
+- `runCommand` on `test` (e.g., `ping` or `listCollections`) → `test`
 - `runCommand` on `admin` → `admin`
 - `commitTransaction` → `admin`
 - `abortTransaction` → `admin`
@@ -233,9 +234,14 @@ order to be compliant with these, we use this name even though the term `namespa
 This attribute should be set to the user's collection if the operation is executing against a collection, this field is
 omitted for commands running against `admin` database or commands that do not target a specific collection.
 
+For a generic command helper, this attribute MUST be set when the command the helper sends targets a collection, and
+omitted otherwise, following the same criteria as the command span attribute of the same name.
+
 Examples:
 
 - `find` on `test.users` → `users`
+- `runCommand` (e.g., `find`) on `test.users` → `users`
+- `runCommand` (e.g., `listCollections`) on `test` → *omitted*
 - `runCommand` on `admin` → *omitted*
 - `commitTransaction` → *omitted*
 - `abortTransaction` → *omitted*
@@ -598,8 +604,11 @@ redesigning the payload format.
 
 - 2026-10-08: Expanded the covered operations table with the missing operations and documented how the reported
     operation names relate to the underlying server commands. Specified that server selection logging reports the same
-    operation names. Aligned the `withTransaction` guidance with the test fixture: the helper has no span of its own,
-    the callback's operations are nested in the pseudo `transaction` span, and the helper reports no operation name.
+    operation names. Specified the `db.namespace` and `db.collection.name` attributes for the spans of generic command
+    helpers, both the document-returning and the cursor-returning kind, which report the operation name `runCommand`
+    regardless of the command they send. Aligned the `withTransaction` guidance with the test fixture: the helper has no
+    span of its own, the callback's operations are nested in the pseudo `transaction` span, and the helper reports no
+    operation name.
 
 - 2026-08-19: Specified the `error.type` attribute on command spans, which drivers MUST add when a command fails and
     which matches `db.response.status_code` when the command failed with a server error and is otherwise the name of the

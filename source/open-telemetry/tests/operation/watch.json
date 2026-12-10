@@ -1,6 +1,6 @@
 {
   "description": "operation watch",
-  "schemaVersion": "1.27",
+  "schemaVersion": "1.29",
   "runOnRequirements": [
     {
       "minServerVersion": "4.4",

@@ -36,6 +36,11 @@
       "collectionName": "test",
       "databaseName": "operation-rename-collection",
       "documents": []
+    },
+    {
+      "collectionName": "test1",
+      "databaseName": "operation-rename-collection",
+      "documents": []
     }
   ],
   "tests": [
@@ -50,7 +55,7 @@
           }
         },
         {
-          "name": "renameCollection",
+          "name": "rename",
           "object": "collection0",
           "arguments": {
             "to": "test1"

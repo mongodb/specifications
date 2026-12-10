@@ -17,8 +17,13 @@ createEntities:
       database: *database0
       collectionName: &collection0Name test
 
+# initialData seeds the rename target so that the dropCollection operation below always has a
+# collection to drop, and so that the fixture is repeatable within a single process.
 initialData:
   - collectionName: *collection0Name
+    databaseName: *database0Name
+    documents: []
+  - collectionName: test1
     databaseName: *database0Name
     documents: []
 
@@ -30,7 +35,7 @@ tests:
         object: *database0
         arguments:
           collection: test1
-      - name: renameCollection
+      - name: rename
         object: *collection0
         arguments:
           to: test1

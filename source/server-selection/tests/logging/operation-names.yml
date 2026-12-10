@@ -1,6 +1,6 @@
 description: "operation-names-standalone"
 
-schemaVersion: "1.14"
+schemaVersion: "1.16"
 
 runOnRequirements:
   - minServerVersion: "4.4"
@@ -29,11 +29,19 @@ createEntities:
       database: *database
       collectionName: &collectionName server-selection
 
+# The extra collections are seeded so that the dropCollection cleanup operations in the
+# createCollection and renameCollection tests below always have a collection to drop.
 initialData:
   - collectionName: *collectionName
     databaseName: *databaseName
     documents:
       - { _id: 1, x: 1 }
+  - collectionName: created-collection
+    databaseName: *databaseName
+    documents: []
+  - collectionName: renamed-collection
+    databaseName: *databaseName
+    documents: []
 
 tests:
   - description: "insert"
@@ -432,7 +440,7 @@ tests:
         object: *database
         arguments:
           collection: renamed-collection
-      - name: renameCollection
+      - name: rename
         object: *collection
         arguments:
           to: renamed-collection
@@ -694,9 +702,12 @@ tests:
                 filter: { _id: 3 }
     expectLogMessages:
       - client: *client
+        # A mixed collection bulkWrite is sent as one command per write type. Drivers may
+        # select a server once for the whole call (e.g. PyMongo) or once per command;
+        # extra selection messages are ignored, and every selection reports the operation
+        # name for the public API call, bulkWrite.
+        ignoreExtraMessages: true
         messages:
-          # Server selection is performed once for the bulk write call, so the
-          # operation name is the mixed-model name, bulkWrite.
           - level: debug
             component: serverSelection
             data:
