@@ -186,13 +186,13 @@ Drivers MUST only attempt to retry a read command if
 
 - retryable reads are enabled **and**
 - the previous attempt yields a retryable error
-- drivers that don't support an operation-level deadline MUST retry once
-- drivers that do enforce an operation-level deadline MAY retry until that deadline
 
 ##### 3. Deciding to allow retry, encountering the initial retryable error, and selecting a server
 
-If the driver decides to allow retry and the previous attempt of a retryable read command encounters a retryable error,
-the driver MUST update its topology according to the Server Discovery and Monitoring spec (see
+Drivers that don't support an operation-level deadline MUST retry once and drivers that do enforce an operation-level
+deadline MAY retry until that deadline. If the driver decides to allow retry and the previous attempt of a retryable
+read command encounters a retryable error, the driver MUST update its topology according to the Server Discovery and
+Monitoring spec (see
 [SDAM: Error Handling](../server-discovery-and-monitoring/server-discovery-and-monitoring.md#error-handling)) and
 capture this original retryable error. Drivers should then proceed with selecting a server for a retry attempt.
 
