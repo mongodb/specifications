@@ -187,7 +187,7 @@ Drivers MUST only attempt to retry a read command if
 - retryable reads are enabled **and**
 - the previous attempt yields a retryable error
 - drivers that don't support an operation-level deadline MUST retry once
-- drivers that support an operation-level deadline do MAY retry until that deadline
+- drivers that do enforce an operation-level deadline MAY retry until that deadline
 
 ##### 3. Deciding to allow retry, encountering the initial retryable error, and selecting a server
 
@@ -264,6 +264,9 @@ and reflects the flow described above.
 > intentionally unmodified. For a pseudocode block that contains both retryable reads logic as defined in this
 > specification and backoff retryabilitity as defined in the client backpressure specification, see the pseudocode in
 > the [Backpressure Specification](../client-backpressure/client-backpressure.md).
+
+> [!NOTE]
+> Please note the pseudo-code describes behavior for drivers which do not support per-operation deadline:
 
 ```typescript
 /**

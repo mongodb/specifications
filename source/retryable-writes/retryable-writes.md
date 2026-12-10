@@ -290,8 +290,8 @@ its topology according to the SDAM spec (see:
 [Error Handling](../server-discovery-and-monitoring/server-discovery-and-monitoring.md#error-handling)) and capture this
 original retryable error.
 
-Drivers that don't enforce an operation-level deadline MUST NOT retry more than once, and drivers that do MAY retry
-until that deadline.
+Drivers that don't support an operation-level deadline MUST retry once and drivers that do enforce an operation-level
+deadline MAY retry until that deadline
 
 For the retry attempt, drivers MUST select a writable server. For sharded clusters, the server address on which the
 operation failed MUST be provided to the server selection mechanism as a member of the deprioritized server address
@@ -332,6 +332,9 @@ that the reported server information corresponds to the server that originated t
 > the [Backpressure Specification](../client-backpressure/client-backpressure.md).
 
 The above rules are implemented in the following pseudo-code:
+
+> [!NOTE]
+> Please note the pseudo-code describes behavior for drivers which do not support per-operation deadline:
 
 ```typescript
 /**

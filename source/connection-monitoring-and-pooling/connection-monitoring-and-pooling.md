@@ -1333,8 +1333,7 @@ to close and remove from its pool a [Connection](#connection) which has unread e
 
 ## Changelog
 
-- 2026-11-26: Remove the Client Side Operations Timeout specification. `waitQueueTimeoutMS` is no longer deprecated and
-    governs WaitQueue and checkout timeouts again.
+- 2026-11-26: Remove the Client Side Operations Timeout specification.
 
 - 2026-10-08: Removed deprecated waitQueueSize and waitQueueMultiple connection pool options.
 
