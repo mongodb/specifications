@@ -103,3 +103,96 @@ tests:
                     $$type: [ int, long ]
                   db.mongodb.driver_connection_id:
                     $$type: [ int, long ]
+
+  - description: insert an element with retries after a write concern error
+    operations:
+      - name: failPoint
+        object: testRunner
+        arguments:
+          client: *failPointClient
+          failPoint:
+            configureFailPoint: failCommand
+            mode: { times: 1 }
+            data:
+              failCommands: [ insert ]
+              errorLabels: [ RetryableWriteError ]
+              writeConcernError:
+                code: 10107
+                codeName: NotWritablePrimary
+                errmsg: 'not master'
+
+      - name: insertOne
+        object: *collection0
+        arguments:
+          document:
+            _id: 1
+
+    expectTracingMessages:
+      - client: *client0
+        ignoreExtraSpans: true
+        spans:
+          - name: insert operation-retries.test
+            attributes:
+              db.system.name: mongodb
+              db.namespace: *database0Name
+              db.collection.name: *collection0Name
+              db.operation.name: insert
+              db.operation.summary: insert operation-retries.test
+              error.type: { $$exists: false }
+              exception.type: { $$exists: false }
+              exception.message: { $$exists: false }
+            nested:
+              - name: insert
+                attributes:
+                  db.system.name: mongodb
+                  db.namespace: *database0Name
+                  db.collection.name: *collection0Name
+                  db.command.name: insert
+                  network.transport: tcp
+                  db.response.status_code: { $$exists: false }
+                  error.type: { $$exists: false }
+                  exception.message: { $$exists: false }
+                  exception.type: { $$exists: false }
+                  exception.stacktrace: { $$exists: false }
+                  server.address: { $$type: string }
+                  server.port: { $$type: [ int, long ] }
+                  db.query.summary: insert operation-retries.test
+                  db.query.text:
+                    $$matchAsDocument:
+                      $$matchAsRoot:
+                        insert: test
+                        ordered: true
+                        txnNumber: { $$unsetOrMatches: 1 }
+                        documents:
+                          - _id: 1
+                  db.mongodb.server_connection_id:
+                    $$type: [ int, long ]
+                  db.mongodb.driver_connection_id:
+                    $$type: [ int, long ]
+              - name: insert
+                attributes:
+                  db.system.name: mongodb
+                  db.namespace: *database0Name
+                  db.collection.name: *collection0Name
+                  db.command.name: insert
+                  network.transport: tcp
+                  db.response.status_code: { $$exists: false }
+                  error.type: { $$exists: false }
+                  exception.message: { $$exists: false }
+                  exception.type: { $$exists: false }
+                  exception.stacktrace: { $$exists: false }
+                  server.address: { $$type: string }
+                  server.port: { $$type: [ int, long ] }
+                  db.query.summary: insert operation-retries.test
+                  db.query.text:
+                    $$matchAsDocument:
+                      $$matchAsRoot:
+                        insert: test
+                        ordered: true
+                        txnNumber: { $$unsetOrMatches: 1 }
+                        documents:
+                          - _id: 1
+                  db.mongodb.server_connection_id:
+                    $$type: [ int, long ]
+                  db.mongodb.driver_connection_id:
+                    $$type: [ int, long ]
