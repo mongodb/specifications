@@ -1,0 +1,65 @@
+description: azureKMS-PQC-createDataKey
+
+schemaVersion: "1.25"
+
+runOnRequirements:
+  - csfle:
+      minLibmongocryptVersion: "1.22.0" # For 'keyWrapAlgorithm'
+
+createEntities:
+  - client:
+      id: &client0 client0
+      observeEvents:
+        - commandStartedEvent
+  - clientEncryption:
+      id: &clientEncryption0 clientEncryption0
+      clientEncryptionOpts:
+        keyVaultClient: *client0
+        keyVaultNamespace: keyvault.datakeys
+        kmsProviders:
+          "azure":
+            { tenantId: { $$placeholder: 1 }, clientId: { $$placeholder: 1 }, clientSecret: { $$placeholder: 1 } }
+  - database:
+      id: &database0 database0
+      client: *client0
+      databaseName: &database0Name keyvault
+  - collection:
+      id: collection0
+      database: *database0
+      collectionName: &collection0Name datakeys
+
+initialData:
+  - databaseName: *database0Name
+    collectionName: *collection0Name
+    documents: []
+
+tests:
+  - description: create data key with Post-Quantum-Cryptography safe Azure Key-Encryption-Key
+    operations:
+      - name: createDataKey
+        object: *clientEncryption0
+        arguments:
+          kmsProvider: "azure"
+          opts:
+            masterKey: &new_azure_masterkey
+              keyVaultEndpoint: drivers-3777-key-vault.vault.azure.net
+              keyName: drivers-3777-keyname
+              keyWrapAlgorithm: "A256KW"
+        expectResult: { $$type: binData }
+    expectEvents:
+      - client: *client0
+        events:
+          - commandStartedEvent:
+              databaseName: *database0Name
+              command:
+                insert: *collection0Name
+                documents:
+                  - _id: { $$type: binData }
+                    keyMaterial: { $$type: binData }
+                    creationDate: { $$type: date }
+                    updateDate: { $$type: date }
+                    status: { $$exists: true }
+                    masterKey:
+                      provider: "azure"
+                      <<: *new_azure_masterkey
+                writeConcern: { w: majority }
