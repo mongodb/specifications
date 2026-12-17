@@ -1182,9 +1182,21 @@ If the kmsProvider has KMS provider type "azure", the masterKey is required and 
 {
    keyVaultEndpoint: String, // Host with optional port. Example: "example.vault.azure.net".
    keyName: String,
-   keyVersion: Optional<String> // A specific version of the named key, defaults to using the key's primary version.
+   keyVersion: Optional<String>, // A specific version of the named key, defaults to using the key's primary version.
+   keyWrapAlgorithm: Optional<String> // The Azure Key Vault algorithm used to wrap the data key. Defaults to "RSA-OAEP-256". Example: "A256KW".
 }
 ```
+
+`keyWrapAlgorithm` must match the type of the Azure Key Vault key. For example, an RSA key supports "RSA-OAEP-256", and
+an AES key in Azure Key Vault Premium (kty "oct-HSM") supports "A256KW". Azure Key Vault rejects an unsupported
+algorithm for the given key.
+
+Drivers MUST NOT send `keyWrapAlgorithm` unless the user set it. Drivers MUST NOT apply a default value (e.g. drivers
+MUST NOT send "RSA-OAEP-256" when `keyWrapAlgorithm` is unset). libmongocrypt stores `keyWrapAlgorithm` in the
+`masterKey` of the created data key only if it was given. Data keys created without it remain readable by earlier
+versions of libmongocrypt. Drivers MUST NOT inspect or validate the value of `keyWrapAlgorithm`.
+
+`keyWrapAlgorithm` requires libmongocrypt 1.22.0 or later.
 
 If the kmsProvider has KMS provider type "gcp", the masterKey is required and has the following fields:
 
@@ -1856,13 +1868,14 @@ Data keys are stored in the MongoDB key vault collection with the following sche
 | region   | String   | AWS Region that contains AWS ARN. Only applicable for "aws" provider. |
 | endpoint | String   | Alternate AWS endpoint (needed for FIPS endpoints)                    |
 
-|                  |          |                                                               |
-| ---------------- | -------- | ------------------------------------------------------------- |
-| **Name**         | **Type** | **Description**                                               |
-| provider         | "azure"  |                                                               |
-| keyVaultEndpoint | String   | Required key vault endpoint. (e.g. "example.vault.azure.net") |
-| keyName          | String   | Required key name.                                            |
-| keyVersion       | String   | Optional key version.                                         |
+|                  |          |                                                                                    |
+| ---------------- | -------- | ---------------------------------------------------------------------------------- |
+| **Name**         | **Type** | **Description**                                                                    |
+| provider         | "azure"  |                                                                                    |
+| keyVaultEndpoint | String   | Required key vault endpoint. (e.g. "example.vault.azure.net")                      |
+| keyName          | String   | Required key name.                                                                 |
+| keyVersion       | String   | Optional key version.                                                              |
+| keyWrapAlgorithm | String   | Optional key wrapping algorithm. Default: RSA-OAEP-256. Only present if specified. |
 
 |            |          |                                                                  |
 | ---------- | -------- | ---------------------------------------------------------------- |
@@ -2538,6 +2551,8 @@ on. To support concurrent access of the key vault collection, the key management
 explicit session parameter as described in the [Drivers Sessions Specification](../sessions/driver-sessions.md).
 
 ## Changelog
+
+- 2026-12-17: Add optional `keyWrapAlgorithm` to the "azure" `masterKey`.
 
 - 2026-09-15: Remove `prefixPreview`, `suffixPreview`, and `substringPreview`
 
