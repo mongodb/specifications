@@ -1,5 +1,5 @@
 {
-  "description": "azureKMS",
+  "description": "azureKMS-PQC",
   "schemaVersion": "1.25",
   "runOnRequirements": [
     {
