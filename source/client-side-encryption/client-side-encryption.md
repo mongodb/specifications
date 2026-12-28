@@ -1183,7 +1183,7 @@ If the kmsProvider has KMS provider type "azure", the masterKey is required and 
    keyVaultEndpoint: String, // Host with optional port. Example: "example.vault.azure.net".
    keyName: String,
    keyVersion: Optional<String>, // A specific version of the named key, defaults to using the key's primary version.
-   keyWrapAlgorithm: Optional<String> // The Azure Key Vault algorithm used to wrap the data key. Defaults to "RSA-OAEP-256". Example: "A256KW".
+   keyWrapAlgorithm: Optional<String> // The Azure Key Vault algorithm used to wrap the data key. Example: "A256KW". If unset, a default of "RSA-OAEP-256" is applied by libmongocrypt.
 }
 ```
 
@@ -1191,10 +1191,11 @@ If the kmsProvider has KMS provider type "azure", the masterKey is required and 
 an AES key in Azure Key Vault Premium (kty "oct-HSM") supports "A256KW". Azure Key Vault rejects an unsupported
 algorithm for the given key.
 
-Drivers MUST NOT send `keyWrapAlgorithm` unless the user set it. Drivers MUST NOT apply a default value (e.g. drivers
-MUST NOT send "RSA-OAEP-256" when `keyWrapAlgorithm` is unset). libmongocrypt stores `keyWrapAlgorithm` in the
-`masterKey` of the created data key only if it was given. Data keys created without it remain readable by earlier
-versions of libmongocrypt. Drivers MUST NOT inspect or validate the value of `keyWrapAlgorithm`.
+Drivers MUST NOT pass `keyWrapAlgorithm` to libmongocrypt if the user did not set it. Drivers MUST NOT inspect or
+validate the value of `keyWrapAlgorithm`. For backwards compatibility:
+
+- libmongocrypt stores `keyWrapAlgorithm` in the `masterKey` of the created data key only if set by the user.
+- libmongocrypt applies a default value of `RSA-OAEP-256` when wrapping/unwrapping data keys with no `keyWrapAlgorithm`.
 
 `keyWrapAlgorithm` requires libmongocrypt 1.22.0 or later.
 
@@ -1868,14 +1869,14 @@ Data keys are stored in the MongoDB key vault collection with the following sche
 | region   | String   | AWS Region that contains AWS ARN. Only applicable for "aws" provider. |
 | endpoint | String   | Alternate AWS endpoint (needed for FIPS endpoints)                    |
 
-|                  |          |                                                                                    |
-| ---------------- | -------- | ---------------------------------------------------------------------------------- |
-| **Name**         | **Type** | **Description**                                                                    |
-| provider         | "azure"  |                                                                                    |
-| keyVaultEndpoint | String   | Required key vault endpoint. (e.g. "example.vault.azure.net")                      |
-| keyName          | String   | Required key name.                                                                 |
-| keyVersion       | String   | Optional key version.                                                              |
-| keyWrapAlgorithm | String   | Optional key wrapping algorithm. Default: RSA-OAEP-256. Only present if specified. |
+|                  |          |                                                                                                                                                     |
+| ---------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Name**         | **Type** | **Description**                                                                                                                                     |
+| provider         | "azure"  |                                                                                                                                                     |
+| keyVaultEndpoint | String   | Required key vault endpoint. (e.g. "example.vault.azure.net")                                                                                       |
+| keyName          | String   | Required key name.                                                                                                                                  |
+| keyVersion       | String   | Optional key version.                                                                                                                               |
+| keyWrapAlgorithm | String   | Optional key wrapping algorithm. Only present if set by user. If omitted, libmongocrypt applies a default of RSA-OAEP-256 when wrapping/unwrapping. |
 
 |            |          |                                                                  |
 | ---------- | -------- | ---------------------------------------------------------------- |
