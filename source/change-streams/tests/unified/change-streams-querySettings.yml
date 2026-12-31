@@ -13,6 +13,9 @@ createEntities:
       observeEvents: [ commandStartedEvent ]
       ignoreCommandMonitoringEvents: [ killCursors ]
       useMultipleMongoses: false
+  - client:
+      id: &globalClient globalClient
+      useMultipleMongoses: false
   - database:
       id: &database0 database0
       client: *client0
@@ -21,6 +24,14 @@ createEntities:
       id: &collection0 collection0
       database: *database0
       collectionName: &collection0Name coll0
+  - database:
+      id: &globalDatabase0 globalDatabase0
+      client: *globalClient
+      databaseName: *database0Name
+  - collection:
+      id: &globalCollection0 globalCollection0
+      database: *globalDatabase0
+      collectionName: *collection0Name
 
 initialData:
   - collectionName: *collection0Name
@@ -87,5 +98,57 @@ tests:
               command:
                 aggregate: *collection0Name
                 querySettings: { $$exists: false }
+              commandName: aggregate
+              databaseName: *database0Name
+
+  - description: "querySettings is sent when resuming"
+    operations:
+      - name: failPoint
+        object: testRunner
+        arguments:
+          client: *globalClient
+          failPoint:
+            configureFailPoint: failCommand
+            mode: { times: 1 }
+            data:
+              failCommands: [ getMore ]
+              closeConnection: true
+      - name: createChangeStream
+        object: *collection0
+        arguments:
+          pipeline: []
+          querySettings: *querySettings
+        saveResultAsEntity: changeStream0
+      - name: insertOne
+        object: *globalCollection0
+        arguments:
+          document: { x: 1 }
+      - name: iterateUntilDocumentOrError
+        object: changeStream0
+        expectResult:
+          operationType: insert
+          fullDocument: { _id: { $$exists: true }, x: 1 }
+    expectEvents:
+      - client: *client0
+        ignoreExtraEvents: true
+        events:
+          - commandStartedEvent:
+              command:
+                aggregate: *collection0Name
+                pipeline:
+                  - $changeStream: {}
+                querySettings: *querySettings
+              commandName: aggregate
+              databaseName: *database0Name
+          - commandStartedEvent:
+              commandName: getMore
+              databaseName: *database0Name
+          - commandStartedEvent:
+              command:
+                aggregate: *collection0Name
+                pipeline:
+                  - $changeStream:
+                      resumeAfter: { $$exists: true }
+                querySettings: *querySettings
               commandName: aggregate
               databaseName: *database0Name
