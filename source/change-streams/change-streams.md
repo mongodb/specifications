@@ -535,6 +535,23 @@ class ChangeStreamOptions {
   comment: Optional<any>
 
   /**
+   * Query settings to apply to this operation. Query settings can be used to add index hints, define operation
+   * rejection filters, and set other fields that control how the query is executed. These settings apply only to this
+   * operation and are not persisted on the cluster. If persistent query settings have been configured for the
+   * operation's query shape using the setQuerySettings command, the persistent settings take precedence on conflict.
+   *
+   * For a full list of supported fields, see the setQuerySettings command fields documentation:
+   * https://www.mongodb.com/docs/manual/reference/command/setquerysettings/#command-fields
+   *
+   * This option is sent only if the caller explicitly provides a value. The default is to not send a value.
+   * This option is only supported by MongoDB server versions 9.0+.
+   *
+   * @see https://www.mongodb.com/docs/manual/reference/command/aggregate
+   * @note this is an aggregation command option
+   */
+  querySettings: Optional<Document>;
+
+  /**
    * Enables the server to send the 'expanded' list of change stream events.
    * The list of additional events included with this flag set are
    * - createIndexes
@@ -1023,6 +1040,8 @@ There should be no backwards compatibility concerns.
 - RUBY (RUBY-1228)
 
 ## Changelog
+
+- 2026-12-15: Add `querySettings` to `ChangeStreamOptions`.
 
 - 2026-06-17: Remove pre-4.2 version references.
 
